@@ -364,17 +364,19 @@ class _CartePasserelle extends StatelessWidget {
       onTap: onSelect,
       child: Container(
         padding: const EdgeInsets.all(13),
+        // ⭐ V4.50 — carte claire (avant : fond pourpre avec titre encre
+        // sombre = invisible). Sélection : teinte or + liseré or.
         decoration: BoxDecoration(
-          color: AppColors.pourpre,
+          color: actif ? AppColors.or.withValues(alpha: 0.14) : AppColors.carte,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
-            color: actif ? AppColors.or : AppColors.pourpreClair,
+            color: actif ? AppColors.or : AppColors.bordure,
             width: actif ? 1.6 : 1,
           ),
         ),
         child: Row(
           children: [
-            Icon(icone, color: actif ? AppColors.or : AppColors.encreSecondaire, size: 22),
+            Icon(icone, color: actif ? AppColors.or : AppColors.orFonce, size: 22),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -383,7 +385,7 @@ class _CartePasserelle extends StatelessWidget {
                   Text(
                     titre,
                     style: TextStyle(
-                      color: actif ? AppColors.or : AppColors.encre,
+                      color: actif ? AppColors.orFonce : AppColors.encre,
                       fontSize: 14,
                       fontWeight: FontWeight.w800,
                     ),

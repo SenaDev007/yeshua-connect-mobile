@@ -139,7 +139,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: AppColors.pourpre,
+      // ⭐ V4.50 — feuille CLAIRE (avant : fond pourpre sous des textes
+      // encre sombres → illisible). Les champs et libellés internes sont
+      // conçus pour une surface blanche.
+      backgroundColor: AppColors.carte,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
@@ -289,7 +292,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           const Text(
             'GESTION',
             style: TextStyle(
-                color: AppColors.or,
+                color: AppColors.orFonce,
                 fontSize: 10.5,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 1.1),
@@ -348,9 +351,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }) {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
+      // ⭐ V4.50 — tuile CLAIRE (avant : fond pourpre avec titre encre
+      // sombre = invisible). Carte blanche + filet gris, cohérente avec
+      // le thème clair V4.47.
       decoration: BoxDecoration(
-        color: AppColors.pourpre,
+        color: AppColors.carte,
         borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.bordure),
       ),
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
@@ -379,7 +386,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 child: Text(
                   '$compteur',
                   style: const TextStyle(
-                      color: AppColors.or,
+                      color: AppColors.orFonce,
                       fontSize: 11,
                       fontWeight: FontWeight.w800),
                 ),
@@ -409,7 +416,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           final ok = await showDialog<bool>(
             context: context,
             builder: (ctx) => AlertDialog(
-              backgroundColor: AppColors.pourpre,
+              // ⭐ V4.50 — dialogue clair (le pourpre rendait les textes
+              // sombres du thème illisibles).
+              backgroundColor: AppColors.carte,
               title: Text('Débloquer $nom ?'),
               content: const Text(
                 'Vous pourrez de nouveau vous écrire et vous appeler en privé.',
@@ -434,7 +443,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           final ok = await showDialog<bool>(
             context: context,
             builder: (ctx) => AlertDialog(
-              backgroundColor: AppColors.pourpre,
+              // ⭐ V4.50 — dialogue clair (le pourpre rendait les textes
+              // sombres du thème illisibles).
+              backgroundColor: AppColors.carte,
               title: Text('Bloquer $nom ?'),
               content: const Text(
                 'Vous ne pourrez plus vous écrire ni vous appeler en privé — '
@@ -475,9 +486,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
+      // ⭐ V4.50 — carte CLAIRE (avant : fond pourpre avec valeur encre
+      // sombre = invisible). Titre or foncé + valeur encre sur blanc.
       decoration: BoxDecoration(
-        color: AppColors.pourpre,
+        color: AppColors.carte,
         borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.bordure),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -485,7 +499,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           Text(
             titre.toUpperCase(),
             style: const TextStyle(
-              color: AppColors.or,
+              color: AppColors.orFonce,
               fontSize: 10.5,
               fontWeight: FontWeight.w800,
               letterSpacing: 1.1,
@@ -506,7 +520,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.pourpre,
+        // ⭐ V4.50 — dialogue clair (le pourpre rendait les textes sombres
+        // du thème illisibles).
+        backgroundColor: AppColors.carte,
         title: const Text('Se déconnecter ?'),
         content: const Text(
           'Vous devrez ressaisir votre pseudonyme et mot de passe pour revenir.',

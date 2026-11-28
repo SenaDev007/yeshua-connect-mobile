@@ -91,7 +91,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
           actions: [
             IconButton(
               tooltip: 'Rafraîchir',
-              icon: const Icon(Icons.refresh, color: AppColors.orPastel),
+              icon: const Icon(Icons.refresh, color: AppColors.orFonce),
               onPressed: () => ref.read(calendarProvider.notifier).charger(),
             ),
           ],
@@ -226,8 +226,10 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
           const SizedBox(height: 10),
           Text(
             '${j.jourDuMois} ${j.nomMois}',
+            // ⭐ V4.50 — date en clair sur la plaque sombre (l'encre
+            // sombre était invisible sur le dégradé violet).
             style: const TextStyle(
-              color: AppColors.encre,
+              color: AppColors.carte,
               fontWeight: FontWeight.w800,
               fontSize: 30,
             ),
@@ -235,7 +237,8 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
           const SizedBox(height: 4),
           Text(
             '${j.nomJourSemaine} · Jour ${j.jourDeAnnee} de l\'année',
-            style: const TextStyle(color: AppColors.encreSecondaire, fontSize: 14),
+            // ⭐ V4.50 — texte clair sur plaque sombre.
+            style: const TextStyle(color: AppColors.texteSecondaire, fontSize: 14),
           ),
           const SizedBox(height: 8),
           Row(
@@ -245,7 +248,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
               const SizedBox(width: 6),
               Text(
                 DateFormat('EEEE d MMMM yyyy', 'fr_FR').format(j.dateGregorienne),
-                style: const TextStyle(color: AppColors.encreEteinte, fontSize: 12.5),
+                style: const TextStyle(color: AppColors.texteSecondaire, fontSize: 12.5),
               ),
             ],
           ),
@@ -272,7 +275,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
           Text(
             'Trimestre ${j.trimestre} · Mois ${j.mois}/12 · Saison de $saison',
             style: const TextStyle(
-              color: AppColors.encreEteinte,
+              color: AppColors.texteSecondaire,
               fontSize: 10.5,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.8,
@@ -295,7 +298,9 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppColors.pourpreClair.withValues(alpha: 0.35),
+        // ⭐ V4.50 — bande sombre PLEINE (le voile 35 % donnait un fond
+        // « boue » sur la page crème où les textes disparaissaient).
+        color: AppColors.pourpre,
         borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
@@ -318,7 +323,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
           const SizedBox(height: 4),
           const Text(
             'Le jour biblique se termine au coucher du soleil à Jérusalem.',
-            style: TextStyle(color: AppColors.encreSecondaire, fontSize: 11.5),
+            style: TextStyle(color: AppColors.texteSecondaire, fontSize: 11.5),
           ),
           const SizedBox(height: 10),
           Row(
@@ -337,7 +342,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
               const SizedBox(width: 5),
               const Text(
                 'Prochain coucher : ~18:00 UTC',
-                style: TextStyle(color: AppColors.encreEteinte, fontSize: 11.5),
+                style: TextStyle(color: AppColors.texteSecondaire, fontSize: 11.5),
               ),
             ],
           ),
@@ -358,15 +363,16 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
             children: [
               Text(
                 valeur,
+                // ⭐ V4.50 — chiffres en clair sur boîte sombre.
                 style: const TextStyle(
-                  color: AppColors.encre,
+                  color: AppColors.carte,
                   fontWeight: FontWeight.w800,
                   fontSize: 20,
                 ),
               ),
               Text(
                 label,
-                style: const TextStyle(color: AppColors.encreEteinte, fontSize: 10),
+                style: const TextStyle(color: AppColors.texteSecondaire, fontSize: 10),
               ),
             ],
           ),
@@ -628,7 +634,9 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     Color texte = AppColors.encre;
     if (j.estShabbat) {
       fond = AppColors.or.withValues(alpha: 0.14);
-      texte = AppColors.orPastel;
+      // ⭐ V4.50 — or foncé lisible sur la teinte or pâle (orPastel
+      // était invisible sur le tableau clair).
+      texte = AppColors.orFonce;
     }
     if (fete != null) {
       fond = _couleurHex(fete.couleur).withValues(alpha: 0.30);
@@ -797,14 +805,14 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
           const SizedBox(height: 6),
           Text(
             '📆 ${_compteARebours(e.entree)} — entrée ${DateFormat('EEEE d MMMM', 'fr_FR').format(e.entree)} à ${formatHeure.format(e.entree)} (coucher du soleil)',
-            style: const TextStyle(color: AppColors.encreSecondaire, fontSize: 13.5),
+            style: const TextStyle(color: AppColors.texteSecondaire, fontSize: 13.5),
           ),
           if (e.dateBiblique != null)
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(
                 'Date biblique : ${e.dateBiblique}',
-                style: const TextStyle(color: AppColors.encreEteinte, fontSize: 13),
+                style: const TextStyle(color: AppColors.texteSecondaire, fontSize: 13),
               ),
             ),
           const SizedBox(height: 14),
@@ -877,7 +885,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                 padding: EdgeInsets.all(16),
                 child: Text(
                   'Aucune conversation — rejoignez un canal d\u2019abord.',
-                  style: TextStyle(color: AppColors.encreSecondaire),
+                  style: TextStyle(color: AppColors.texteSecondaire),
                 ),
               ),
             for (final conv in conversations.take(12))
@@ -923,7 +931,9 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
-        color: AppColors.pourpreClair.withValues(alpha: 0.35),
+        // ⭐ V4.50 — bande sombre PLEINE (le voile 35 % donnait un fond
+        // « boue » sur la page crème où les textes disparaissaient).
+        color: AppColors.pourpre,
         borderRadius: BorderRadius.circular(12),
         border: Border(
           left: BorderSide(color: _couleurHex(e.couleur), width: 4),
@@ -1064,8 +1074,11 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
       opacity: passee ? 0.45 : 1,
       child: Container(
         padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        // ⭐ V4.50 — carte blanche (le voile violet 30 % rendait les
+        // textes encre illisibles) ; le liseré gauche couleur de la fête
+        // est conservé.
         decoration: BoxDecoration(
-          color: AppColors.pourpreClair.withValues(alpha: 0.3),
+          color: AppColors.carte,
           borderRadius: BorderRadius.circular(10),
           border: Border(
             left: BorderSide(color: _couleurHex(fete.couleur), width: 3.5),
@@ -1102,7 +1115,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
             fete.estPassee
                 ? const Text(
                     'passée',
-                    style: TextStyle(color: AppColors.encreEteinte, fontSize: 11.5),
+                    style: TextStyle(color: AppColors.texteSecondaire, fontSize: 11.5),
                   )
                 : Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),

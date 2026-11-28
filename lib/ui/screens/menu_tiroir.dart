@@ -104,57 +104,27 @@ class _MenuTiroirState extends ConsumerState<MenuTiroir> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      // ⭐ V2.17 — LE SCEAU : logo officiel dans un anneau
-                      //    or → flamme → violet, halo braise dessous.
-                      Container(
-                        width: 46,
-                        height: 46,
-                        decoration: const BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: AppColors.triomphe,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Color(0x59C9A227), // or 35 %
-                              blurRadius: 12,
-                              offset: Offset(0, 3),
-                            ),
-                          ],
-                        ),
-                        padding: const EdgeInsets.all(2.4),
-                        child: ClipOval(
-                          child: Image.asset(
-                            'assets/images/logo-christ-libere.png',
-                            width: 41,
-                            height: 41,
-                            fit: BoxFit.cover,
-                            excludeFromSemantics: true,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 11),
-                      const Expanded(
-                        child: Text.rich(
-                          TextSpan(
-                            children: [
-                              TextSpan(
-                                  text: 'Christ ',
-                                  style: TextStyle(color: AppColors.orPastel)),
-                              TextSpan(
-                                  text: 'Libère',
-                                  style: TextStyle(color: AppColors.carte)),
-                            ],
-                          ),
-                          style: TextStyle(
-                              fontSize: 20, fontWeight: FontWeight.w800),
-                        ),
-                      ),
-                    ],
+                  // ⭐ V4.50 — logo officiel posé DIRECTEMENT sur l'en-tête,
+                  // SANS anneau ni halo circulaire (demande du pasteur :
+                  // « le logo juste sur le fond sans de frame »).
+                  Image.asset(
+                    'assets/images/logo-christ-libere.png',
+                    height: 58,
+                    excludeFromSemantics: true,
+                  ),
+                  const SizedBox(height: 10),
+                  const Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                            text: 'Christ ',
+                            style: TextStyle(color: AppColors.orPastel)),
+                        TextSpan(
+                            text: 'Libère',
+                            style: TextStyle(color: AppColors.carte)),
+                      ],
+                    ),
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
                   ),
                   const SizedBox(height: 12),
                   // ⭐ V2.4 — compte connecté : sa PHOTO (réelle) + son nom.
@@ -287,7 +257,6 @@ class _MenuTiroirState extends ConsumerState<MenuTiroir> {
                       _ItemMenu(
                         icone: Icons.face_3_outlined,
                         libelle: 'Afrika',
-                        sousLibelle: 'Servante de l\'Éternel',
                         actif: uri.startsWith('/app/serviteur/afrika'),
                         onTap: () => _aller('/app/serviteur/afrika'),
                       ),
@@ -302,7 +271,6 @@ class _MenuTiroirState extends ConsumerState<MenuTiroir> {
                       _ItemMenu(
                         icone: Icons.church_outlined,
                         libelle: 'Pasteur Kongo',
-                        sousLibelle: 'Époux, ministre pastoral',
                         actif: uri.startsWith('/app/serviteur/kongo'),
                         onTap: () => _aller('/app/serviteur/kongo'),
                       ),
@@ -381,7 +349,6 @@ class _MenuTiroirState extends ConsumerState<MenuTiroir> {
                       _ItemMenu(
                         icone: Icons.forum_outlined,
                         libelle: 'Yeshua Connect',
-                        sousLibelle: 'Messagerie de la communauté',
                         // ⭐ V2.4 — s'allume UNIQUEMENT quand on est dans la
                         // communauté (avant : accent doré permanent qui
                         // semblait être une sélection par défaut).
@@ -397,7 +364,6 @@ class _MenuTiroirState extends ConsumerState<MenuTiroir> {
                       _ItemMenu(
                         icone: Icons.public_outlined,
                         libelle: 'Dispersés d\'Isolélé',
-                        sousLibelle: 'Isolélé (Israël)',
                         actif: uri.startsWith('/app/disperses'),
                         onTap: () => _aller('/app/disperses'),
                       ),
@@ -421,7 +387,6 @@ class _MenuTiroirState extends ConsumerState<MenuTiroir> {
                       _ItemMenu(
                         icone: Icons.self_improvement_outlined,
                         libelle: 'Retraite spirituelle',
-                        sousLibelle: 'Lieu aménagé (Côte d\'Ivoire)',
                         actif: uri.startsWith('/app/retraite'),
                         onTap: () => _aller('/app/retraite'),
                       ),
@@ -429,7 +394,6 @@ class _MenuTiroirState extends ConsumerState<MenuTiroir> {
                       _ItemMenu(
                         icone: Icons.favorite_outline,
                         libelle: 'Contribuer',
-                        sousLibelle: 'Dons sécurisés',
                         actif: uri.startsWith('/app/contribuer'),
                         onTap: () => _aller('/app/contribuer'),
                       ),
@@ -576,9 +540,11 @@ class _GroupeMenu extends StatelessWidget {
   }
 }
 
-/// Élément du menu — [actif] allume la surbrillance de la page courante
-/// (fond doré doux + liseré gauche or + texte or gras), comme la barre
-/// latérale du site.
+/// Élément du menu — ⭐ V4.50 STYLE UNIFORME (demande du pasteur :
+/// « le même style que le bouton Accueil pour TOUS les boutons ») :
+/// chaque entrée est la même carte blanche à filet gris, icône or foncé,
+/// libellé sombre — l'entrée de la page courante s'allume en fond doré
+/// doux + liseré gauche or + texte or foncé gras.
 class _ItemMenu extends StatelessWidget {
   final IconData icone;
   final String libelle;
@@ -599,10 +565,11 @@ class _ItemMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       child: Material(
-        color:
-            actif ? AppColors.or.withValues(alpha: 0.14) : Colors.transparent,
+        // ⭐ V4.50 — carte CLAIRE pour toutes les entrées, même style
+        // partout (demande du pasteur).
+        color: actif ? AppColors.or.withValues(alpha: 0.14) : AppColors.carte,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
@@ -610,37 +577,36 @@ class _ItemMenu extends StatelessWidget {
           child: Container(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(12),
-              border: Border(
-                left: BorderSide(
-                  width: 3,
-                  color: actif ? AppColors.or : Colors.transparent,
-                ),
+              border: Border.all(
+                color: actif ? AppColors.or : AppColors.bordure,
+                width: actif ? 1.2 : 1,
               ),
             ),
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
             child: ListTile(
               dense: true,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 8),
               minLeadingWidth: 28,
-              // ⭐ V2.17 — chaque icône vit dans un MÉDAILLON : carré
-              //    arrondi, teinte or posée au repos, dégradé or → flamme
-              //    + halo braise quand la page est active.
+              // ⭐ V4.50 — MÉDAILLON UNIFORME (demande du pasteur :
+              // « le même style que le bouton Accueil pour tous les
+              // boutons ») : chaque entrée porte le médaillon dégradé
+              // or → flamme avec icône blanche. L'entrée de la page
+              // courante se distingue par le halo braise + liseré or +
+              // texte gras doré.
               leading: Container(
                 width: 28,
                 height: 28,
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(9),
-                  gradient: actif
-                      ? const LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [
-                              AppColors.orPastel,
-                              AppColors.or,
-                              AppColors.flamme
-                            ])
-                      : null,
-                  color: actif ? null : AppColors.or.withValues(alpha: 0.12),
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                        AppColors.orPastel,
+                        AppColors.or,
+                        AppColors.flamme
+                      ],
+                  ),
                   boxShadow: actif
                       ? [
                           BoxShadow(
@@ -654,7 +620,7 @@ class _ItemMenu extends StatelessWidget {
                 child: Icon(
                   icone,
                   size: 16,
-                  color: actif ? Colors.white : AppColors.orFonce,
+                  color: Colors.white,
                 ),
               ),
               title: Row(
@@ -664,7 +630,7 @@ class _ItemMenu extends StatelessWidget {
                       libelle,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: actif ? AppColors.or : AppColors.encre,
+                        color: actif ? AppColors.orFonce : AppColors.encre,
                         fontSize: 14,
                         fontWeight: actif ? FontWeight.w800 : FontWeight.w600,
                       ),

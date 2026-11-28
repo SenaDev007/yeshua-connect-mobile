@@ -179,14 +179,18 @@ class _RendezVousScreenState extends ConsumerState<RendezVousScreen> {
                                                 vertical: 12,
                                               ),
                                               decoration: BoxDecoration(
+                                                // ⭐ V4.50 — puce claire
+                                                // (avant : fond pourpre sous
+                                                // texte encre sombre = nom
+                                                // du serviteur invisible).
                                                 color: _serviteur == s.code
                                                     ? AppColors.or.withValues(alpha: 0.14)
-                                                    : AppColors.pourpre,
+                                                    : AppColors.carte,
                                                 borderRadius: BorderRadius.circular(12),
                                                 border: Border.all(
                                                   color: _serviteur == s.code
                                                       ? AppColors.or
-                                                      : AppColors.pourpreClair,
+                                                      : AppColors.bordure,
                                                 ),
                                               ),
                                               child: Column(
@@ -196,7 +200,7 @@ class _RendezVousScreenState extends ConsumerState<RendezVousScreen> {
                                                     textAlign: TextAlign.center,
                                                     style: TextStyle(
                                                       color: _serviteur == s.code
-                                                          ? AppColors.or
+                                                          ? AppColors.orFonce
                                                           : AppColors.encre,
                                                       fontSize: 13.5,
                                                       fontWeight: FontWeight.w800,
@@ -293,7 +297,8 @@ class _RendezVousScreenState extends ConsumerState<RendezVousScreen> {
 
   InputDecoration _decoration(String libelle) => InputDecoration(
         labelText: libelle,
-        labelStyle: const TextStyle(color: AppColors.orPastel, fontSize: 12.5),
+        // ⭐ V4.50 — libellé or foncé lisible sur champ blanc.
+        labelStyle: const TextStyle(color: AppColors.orFonce, fontSize: 12.5),
         filled: true,
         fillColor: AppColors.carte,
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
@@ -391,7 +396,7 @@ class _Confirmation extends StatelessWidget {
               const Text(
                 'CODE DE SUIVI — conservez-le',
                 style: TextStyle(
-                  color: AppColors.or,
+                  color: AppColors.orFonce,
                   fontSize: 10.5,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 1.6,

@@ -70,8 +70,11 @@ class ServiteurScreen extends ConsumerWidget {
                       children: [
                         Text(
                           serviteur.nomComplet,
+                          // ⭐ V4.50 — encre sombre sur la carte blanche
+                          // (l'or #C9A227 sur blanc était illisible —
+                          // retour captures pages Afrika / Pasteur Kongo).
                           style: const TextStyle(
-                            color: AppColors.or,
+                            color: AppColors.encre,
                             fontSize: 16,
                             fontWeight: FontWeight.w800,
                             height: 1.25,
@@ -130,15 +133,17 @@ class ServiteurScreen extends ConsumerWidget {
             const SizedBox(height: 24),
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 16),
-              child: Text(
-                'PARCOURS',
-                style: TextStyle(
-                  color: AppColors.or,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 2,
+                child: Text(
+                  'PARCOURS',
+                  // ⭐ V4.50 — or foncé lisible sur fond crème (l'or clair
+                  // discret disparaissait sur le blanc).
+                  style: TextStyle(
+                    color: AppColors.orFonce,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 2,
+                  ),
                 ),
-              ),
             ),
             const SizedBox(height: 12),
             ...serviteur.biographies.map((j) => _Jalon(jalon: j)),
@@ -193,8 +198,10 @@ class _Jalon extends StatelessWidget {
                   children: [
                     Text(
                       jalon.date,
+                      // ⭐ V4.50 — or FONCÉ sur la carte blanche (l'or pâle
+                      // orPastel était invisible sur blanc).
                       style: const TextStyle(
-                        color: AppColors.orPastel,
+                        color: AppColors.orFonce,
                         fontSize: 11.5,
                         fontWeight: FontWeight.w800,
                         letterSpacing: 1.1,
@@ -218,8 +225,13 @@ class _Jalon extends StatelessWidget {
                       const SizedBox(height: 10),
                       Container(
                         padding: const EdgeInsets.all(10),
+                        // ⭐ V4.50 — bloc verset : fond nuit SOLIDE (le
+                        // voile nuit 50 % sur la carte blanche donnait un
+                        // fond « boue » où ni l'or pâle ni le gris ne se
+                        // lisaient). Or pâle + texte clair sur violet
+                        // sombre plein = contraste fort.
                         decoration: BoxDecoration(
-                          color: AppColors.nuit.withValues(alpha: 0.5),
+                          color: AppColors.nuit,
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: Column(
@@ -240,7 +252,7 @@ class _Jalon extends StatelessWidget {
                                 child: Text(
                                   jalon.versetRef,
                                   style: const TextStyle(
-                                    color: AppColors.encreEteinte,
+                                    color: AppColors.texteSecondaire,
                                     fontSize: 11,
                                   ),
                                 ),

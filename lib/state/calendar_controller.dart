@@ -103,7 +103,14 @@ class CalendarController extends Notifier<CalendarState> {
     _shofar.onPlayerStateChanged.listen((s) {
       state = state.copyWith(shofarEnCours: s == PlayerState.playing);
     });
-    charger();
+    // ⭐ V4.50 — CORRECTIF « il faut cliquer Réessayer à chaque entrée » :
+    // charger() était appelé SYNCHRONEMENT ici et sa PREMIÈRE ligne
+    // modifie `state` — une mutation PENDANT le build du Notifier, que
+    // Riverpod interrompt (le provider repartait en état initial vide,
+    // écran en échec jusqu'au clic « Réessayer », appelé lui hors build).
+    // Le chargement part désormais APRÈS la fin du build (microtask) —
+    // même mécanique que BibleController._restaurer, qui fonctionne.
+    Future.microtask(charger);
     return CalendarState(maintenant: DateTime.now());
   }
 

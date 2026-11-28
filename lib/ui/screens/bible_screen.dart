@@ -60,7 +60,8 @@ class BibleScreen extends ConsumerWidget {
                 label: Text(
                   etat.versionCode,
                   style: const TextStyle(
-                    color: AppColors.orPastel,
+                    // ⭐ V4.50 — or foncé lisible sur la barre claire.
+                    color: AppColors.orFonce,
                     fontWeight: FontWeight.w700,
                     fontSize: 13,
                   ),
@@ -108,7 +109,9 @@ class BibleScreen extends ConsumerWidget {
   void _choisirVersion(BuildContext context, WidgetRef ref) {
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: AppColors.pourpre,
+      // ⭐ V4.50 — feuille claire : les textes internes (encre/encreSecondaire)
+      // sont conçus pour une surface blanche (le pourpre les rendait illisibles).
+      backgroundColor: AppColors.carte,
       builder: (context) => SafeArea(
         child: ListView(
           shrinkWrap: true,
@@ -118,7 +121,7 @@ class BibleScreen extends ConsumerWidget {
               child: Text(
                 'Version biblique',
                 style: TextStyle(
-                  color: AppColors.or,
+                  color: AppColors.orFonce,
                   fontWeight: FontWeight.w800,
                   fontSize: 16,
                 ),
@@ -221,7 +224,9 @@ class _VueLecture extends ConsumerWidget {
       children: [
         // Bandeau navigation : livre · chapitre · ◀ ▶
         Container(
-          color: AppColors.pourpre,
+          // ⭐ V4.50 — bandeau clair (textes encre dessus) au lieu du
+          // pourpre sombre qui rendait le nom du livre illisible.
+          color: AppColors.carte,
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
           child: Row(
             children: [
@@ -253,12 +258,12 @@ class _VueLecture extends ConsumerWidget {
               ),
               IconButton(
                 tooltip: 'Chapitre précédent',
-                icon: const Icon(Icons.chevron_left, color: AppColors.orPastel),
+                icon: const Icon(Icons.chevron_left, color: AppColors.orFonce),
                 onPressed: () => ref.read(bibleProvider.notifier).chapitrePrecedent(),
               ),
               IconButton(
                 tooltip: 'Chapitre suivant',
-                icon: const Icon(Icons.chevron_right, color: AppColors.orPastel),
+                icon: const Icon(Icons.chevron_right, color: AppColors.orFonce),
                 onPressed: () => ref.read(bibleProvider.notifier).chapitreSuivant(),
               ),
             ],
@@ -271,7 +276,7 @@ class _VueLecture extends ConsumerWidget {
             padding: const EdgeInsets.all(10),
             child: const Text(
               'Version allégée : ce chapitre provient des versets de secours.',
-              style: TextStyle(color: AppColors.orPastel, fontSize: 12),
+              style: TextStyle(color: AppColors.orFonce, fontSize: 12),
             ),
           ),
         // Versets
@@ -331,7 +336,9 @@ class _VueLecture extends ConsumerWidget {
     final etat = ref.read(bibleProvider);
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: AppColors.pourpre,
+      // ⭐ V4.50 — feuille claire : les textes internes (encre/encreSecondaire)
+      // sont conçus pour une surface blanche (le pourpre les rendait illisibles).
+      backgroundColor: AppColors.carte,
       isScrollControlled: true,
       builder: (context) => DraggableScrollableSheet(
         initialChildSize: 0.85,
@@ -346,7 +353,7 @@ class _VueLecture extends ConsumerWidget {
               child: Text(
                 'Choisir un livre',
                 style: TextStyle(
-                  color: AppColors.or,
+                  color: AppColors.orFonce,
                   fontWeight: FontWeight.w800,
                   fontSize: 16,
                 ),
@@ -388,13 +395,21 @@ class _VueLecture extends ConsumerWidget {
             children: [
               for (final livre in kLivresBible.where((l) => l.estAncienTestament == estAT))
                 ActionChip(
+                  // ⭐ V4.50 — puce blanche (nuitClair+encre = sombre sur sombre).
                   backgroundColor: etat.livreId == livre.id
                       ? AppColors.or.withValues(alpha: 0.25)
-                      : AppColors.nuitClair,
+                      : AppColors.carte,
+                  side: BorderSide(
+                    color: etat.livreId == livre.id
+                        ? AppColors.or
+                        : AppColors.bordure,
+                  ),
                   label: Text(
                     livre.nom,
                     style: TextStyle(
-                      color: etat.livreId == livre.id ? AppColors.or : AppColors.encre,
+                      color: etat.livreId == livre.id
+                          ? AppColors.orFonce
+                          : AppColors.encre,
                       fontWeight: etat.livreId == livre.id ? FontWeight.w800 : FontWeight.w500,
                       fontSize: 13,
                     ),
@@ -403,7 +418,9 @@ class _VueLecture extends ConsumerWidget {
                     Navigator.of(context).pop();
                     showModalBottomSheet<void>(
                       context: context,
-                      backgroundColor: AppColors.pourpre,
+                      // ⭐ V4.50 — feuille claire : les textes internes (encre/encreSecondaire)
+      // sont conçus pour une surface blanche (le pourpre les rendait illisibles).
+      backgroundColor: AppColors.carte,
                       builder: (sheetContext) => SafeArea(
                         child: ListView(
                           shrinkWrap: true,
@@ -413,7 +430,7 @@ class _VueLecture extends ConsumerWidget {
                               child: Text(
                                 '${livre.nom} — chapitre',
                                 style: const TextStyle(
-                                  color: AppColors.or,
+                                  color: AppColors.orFonce,
                                   fontWeight: FontWeight.w800,
                                 ),
                               ),
@@ -424,7 +441,9 @@ class _VueLecture extends ConsumerWidget {
                               children: [
                                 for (var c = 1; c <= livre.chapitres; c++)
                                   ActionChip(
-                                    backgroundColor: AppColors.nuitClair,
+                                    // ⭐ V4.50 — puce blanche + filet.
+                                    backgroundColor: AppColors.carte,
+                                    side: const BorderSide(color: AppColors.bordure),
                                     label: Text(
                                       '$c',
                                       style: const TextStyle(color: AppColors.encre),
@@ -639,7 +658,8 @@ class _FeuilleVerset extends ConsumerWidget {
     final reference = '${livre?.nom ?? etat.livreId} ${etat.chapitre}:${verset.numero}';
 
     return Container(
-      color: AppColors.pourpre,
+      // ⭐ V4.50 — panneau clair (textes encre/encreSecondaire dessus).
+      color: AppColors.carte,
       padding: EdgeInsets.only(
         left: 16,
         right: 16,
@@ -732,7 +752,9 @@ class _FeuilleVerset extends ConsumerWidget {
     final conversations = ref.read(conversationsProvider).conversations;
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: AppColors.pourpre,
+      // ⭐ V4.50 — feuille claire : les textes internes (encre/encreSecondaire)
+      // sont conçus pour une surface blanche (le pourpre les rendait illisibles).
+      backgroundColor: AppColors.carte,
       builder: (sheetContext) => SafeArea(
         child: ListView(
           shrinkWrap: true,
@@ -742,7 +764,7 @@ class _FeuilleVerset extends ConsumerWidget {
               child: Text(
                 'Partager le verset dans…',
                 style: TextStyle(
-                  color: AppColors.or,
+                  color: AppColors.orFonce,
                   fontWeight: FontWeight.w800,
                   fontSize: 15,
                 ),
@@ -815,10 +837,12 @@ Widget _carteStrong(BuildContext context, EntreeStrongModel e) {
   return Container(
     margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
     padding: const EdgeInsets.all(16),
+    // ⭐ V4.50 — carte claire (avant : pourpre sous textes nuit/or pâle
+    // = illisible).
     decoration: BoxDecoration(
-      color: AppColors.pourpre,
+      color: AppColors.carte,
       borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: AppColors.orFonce.withValues(alpha: 0.5)),
+      border: Border.all(color: AppColors.bordure),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -855,7 +879,7 @@ Widget _carteStrong(BuildContext context, EntreeStrongModel e) {
           const SizedBox(height: 6),
           Text(
             '${e.estHebreu ? 'Translittération' : 'Translit.'} : ${e.translit}',
-            style: const TextStyle(color: AppColors.orPastel, fontSize: 13),
+            style: const TextStyle(color: AppColors.orFonce, fontSize: 13),
           ),
         ],
         if ((e.pron ?? '').isNotEmpty) ...[
@@ -1055,7 +1079,8 @@ class _OngletHebreuState extends ConsumerState<_OngletHebreu> {
     return Column(
       children: [
         Container(
-          color: AppColors.pourpre,
+          // ⭐ V4.50 — bandeau clair (textes encre dessus).
+          color: AppColors.carte,
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           child: Row(
             children: [
@@ -1087,7 +1112,7 @@ class _OngletHebreuState extends ConsumerState<_OngletHebreu> {
                 ),
               ),
               IconButton(
-                icon: const Icon(Icons.chevron_left, color: AppColors.orPastel),
+                icon: const Icon(Icons.chevron_left, color: AppColors.orFonce),
                 onPressed: (_chapitre > 1 || _verset > 1)
                     ? () {
                         if (_verset > 1) {
@@ -1101,7 +1126,7 @@ class _OngletHebreuState extends ConsumerState<_OngletHebreu> {
                     : null,
               ),
               IconButton(
-                icon: const Icon(Icons.chevron_right, color: AppColors.orPastel),
+                icon: const Icon(Icons.chevron_right, color: AppColors.orFonce),
                 onPressed: () {
                   _verset++;
                   _charger();
@@ -1180,7 +1205,7 @@ class _OngletHebreuState extends ConsumerState<_OngletHebreu> {
                                 Text(
                                   m.lemme,
                                   style: const TextStyle(
-                                      color: AppColors.orPastel, fontSize: 10.5),
+                                      color: AppColors.orFonce, fontSize: 10.5),
                                 ),
                               ],
                             ),
@@ -1216,7 +1241,9 @@ class _OngletHebreuState extends ConsumerState<_OngletHebreu> {
       if (numero.length > 1) {
         showModalBottomSheet<void>(
           context: context,
-          backgroundColor: AppColors.pourpre,
+          // ⭐ V4.50 — feuille claire : les textes internes (encre/encreSecondaire)
+      // sont conçus pour une surface blanche (le pourpre les rendait illisibles).
+      backgroundColor: AppColors.carte,
           builder: (sheetContext) => FutureBuilder<EntreeStrongModel>(
             future: _repo.strong(numero),
             builder: (context, snap) => snap.connectionState ==
@@ -1247,7 +1274,9 @@ class _OngletHebreuState extends ConsumerState<_OngletHebreu> {
   void _choisirLivre() {
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: AppColors.pourpre,
+      // ⭐ V4.50 — feuille claire : les textes internes (encre/encreSecondaire)
+      // sont conçus pour une surface blanche (le pourpre les rendait illisibles).
+      backgroundColor: AppColors.carte,
       isScrollControlled: true,
       builder: (sheetContext) => DraggableScrollableSheet(
         initialChildSize: 0.8,
@@ -1329,7 +1358,8 @@ class _OngletPeshittaState extends State<_OngletPeshitta> {
     return Column(
       children: [
         Container(
-          color: AppColors.pourpre,
+          // ⭐ V4.50 — bandeau clair (textes encre dessus).
+          color: AppColors.carte,
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           child: Row(
             children: [
@@ -1361,7 +1391,7 @@ class _OngletPeshittaState extends State<_OngletPeshitta> {
               ),
               IconButton(
                 tooltip: 'Chapitre précédent',
-                icon: const Icon(Icons.chevron_left, color: AppColors.orPastel),
+                icon: const Icon(Icons.chevron_left, color: AppColors.orFonce),
                 onPressed: _chapitre > 1
                     ? () {
                         _chapitre--;
@@ -1371,7 +1401,7 @@ class _OngletPeshittaState extends State<_OngletPeshitta> {
               ),
               IconButton(
                 tooltip: 'Chapitre suivant',
-                icon: const Icon(Icons.chevron_right, color: AppColors.orPastel),
+                icon: const Icon(Icons.chevron_right, color: AppColors.orFonce),
                 onPressed: () {
                   _chapitre++;
                   _charger();
@@ -1452,7 +1482,9 @@ class _OngletPeshittaState extends State<_OngletPeshitta> {
     ];
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: AppColors.pourpre,
+      // ⭐ V4.50 — feuille claire : les textes internes (encre/encreSecondaire)
+      // sont conçus pour une surface blanche (le pourpre les rendait illisibles).
+      backgroundColor: AppColors.carte,
       isScrollControlled: true,
       builder: (sheetContext) => DraggableScrollableSheet(
         initialChildSize: 0.8,
@@ -1602,7 +1634,7 @@ class _OngletConcordanceState extends State<_OngletConcordance> {
                     child: Text(
                       '${c.nombreVersets} occurrence(s) dans l\u2019Ancien Testament',
                       style: const TextStyle(
-                          color: AppColors.orPastel,
+                          color: AppColors.orFonce,
                           fontWeight: FontWeight.w700,
                           fontSize: 13),
                     ),
@@ -1695,7 +1727,8 @@ class _OngletComparatifState extends ConsumerState<_OngletComparatif> {
     return Column(
       children: [
         Container(
-          color: AppColors.pourpre,
+          // ⭐ V4.50 — bandeau clair (textes encre dessus).
+          color: AppColors.carte,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Row(
             children: [
@@ -1765,11 +1798,11 @@ class _OngletComparatifState extends ConsumerState<_OngletComparatif> {
                     Container(
                       margin: const EdgeInsets.only(bottom: 10),
                       padding: const EdgeInsets.all(12),
+                      // ⭐ V4.50 — carte claire (textes or/encre dessus).
                       decoration: BoxDecoration(
-                        color: AppColors.pourpre,
+                        color: AppColors.carte,
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                            color: AppColors.orFonce.withValues(alpha: 0.4)),
+                        border: Border.all(color: AppColors.bordure),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,

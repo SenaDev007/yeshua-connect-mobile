@@ -224,30 +224,13 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                     // ⭐ LE LOGO OFFICIEL — double halo + pulsation
                     ScaleTransition(
                       scale: _pulse,
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          Container(
-                            width: 200,
-                            height: 200,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              gradient: RadialGradient(
-                                colors: [
-                                  AppColors.or.withValues(alpha: 0.28),
-                                  AppColors.or.withValues(alpha: 0.0),
-                                ],
-                                stops: const [0.0, 0.7],
-                              ),
-                            ),
-                          ),
-                          Image.asset(
-                            'assets/images/logo-christ-libere.png',
-                            width: 148,
-                            excludeFromSemantics: true,
-                          ),
-                        ],
-                      ),
+                      child: // ⭐ V4.50 — logo posé DIRECTEMENT sur le fond, sans cadre
+                // circulaire ni halo (demande du pasteur).
+                Image.asset(
+                  'assets/images/logo-christ-libere.png',
+                  width: 148,
+                  excludeFromSemantics: true,
+                ),
                     ),
                     const SizedBox(height: 28),
                     const Text(
