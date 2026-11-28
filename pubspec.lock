@@ -13,10 +13,10 @@ packages:
     dependency: "direct main"
     description:
       name: agora_rtc_engine
-      sha256: "5e7361402a8d6173467b251165bca5ffd0ef256abbe380fe6f2b5042503f83c3"
+      sha256: "299e8e0f015b1e7d16c9843ab74f7dbffa198b732c118524a6cd3b4c027eaaef"
       url: "https://pub.dev"
     source: hosted
-    version: "6.5.0"
+    version: "6.5.5"
   args:
     dependency: transitive
     description:

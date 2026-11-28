@@ -112,6 +112,17 @@ android {
     // l'app est strictement identique à l'exécution.
     packagingOptions {
         doNotStrip "**/*.so"
+
+        // ⭐ V2.18.1 — EXIGENCE PLAY 16 KO (article support Agora) : les
+        // bibliothèques natives doivent être stockées NON COMPRESSÉES et
+        // alignées sur une frontière de 16 Ko pour être mappées directe-
+        // ment en mémoire par les appareils en page 16 Ko. Sans ce drapeau,
+        // le packaging Gradle peut compresser les .so et l'avertissement
+        // « App could crash on 16 KB devices » persiste même avec un SDK
+        // Agora compatible (agora_rtc_engine 6.5.5).
+        jniLibs {
+            useLegacyPackaging = false
+        }
     }
 }
 

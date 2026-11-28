@@ -1,7 +1,7 @@
 name: yeshua_connect
 description: "Mouvement Christ Libère — Application mobile officielle (accueil du ministère, messagerie communautaire Yeshua Connect, hors-ligne complet)"
 publish_to: 'none'
-version: 2.18.0+32
+version: 2.18.1+33
 
 environment:
   sdk: '>=3.5.0 <4.0.0'
@@ -52,7 +52,12 @@ dependencies:
   # Utilitaires
   connectivity_plus: ^6.0.3
   livekit_client: 2.3.4
-  agora_rtc_engine: 6.5.0
+  # ⭐ V2.18.1 — 16 Ko : la 6.5.0 embarquait iris-rtc 4.5.0-build.1 dont
+  # libAgoraRtcWrapper.so était aligné 4 Ko (avertissement Play « appareils
+  # 16 Ko »). La 6.5.5 embarque iris-rtc 4.5.3-build.1 + agora-special-full
+  # 4.5.3.70, alignés 16384 sur arm64-v8a et x86_64 (vérifié sur les AAR
+  # Maven Central). Même famille d'API que la 6.5.0 — aucune migration.
+  agora_rtc_engine: 6.5.5
   permission_handler: ^11.3.1
   file_picker: ^8.1.2
   # ⭐ V2.5 — Compression photo de profil (JPEG natif) : même mécanique que
