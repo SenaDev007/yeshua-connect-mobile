@@ -278,6 +278,16 @@ List<_Bloc> _parserBlocs(String contenu) {
 /// titres hiérarchisés (or impérial), versets en blocs citation bordés
 /// d'or, listes à puces dorées, gras/italique, Isolélé.
 ///
+/// ⭐ V4.51 — CONSCIENCE DU FOND : depuis la V4.47 les écrans de
+/// contenu ont un fond CLAIR (crème + cartes blanches) mais le moteur
+/// rendait le corps en `AppColors.texte` (#F5F0FA, quasi blanc — la
+/// couleur du thème violet sombre) et le gras en orPastel pâle :
+/// texte blanc sur carte blanche = illisible (captures pages Afrika /
+/// Pasteur Kongo). Le défaut est désormais le mode CLAIR — encre
+/// sombre pour le corps, or foncé pour les emphases — et le flag
+/// [surFondSombre] restitue l'ancien rendu pour les rares surfaces
+/// violettes (toutes les pages restées sombres).
+///
 /// Usage : `TexteMarkdown(enseignement.contenu)`.
 class TexteMarkdown extends StatelessWidget {
   final String contenu;
@@ -285,7 +295,12 @@ class TexteMarkdown extends StatelessWidget {
   /// Taille du corps de texte (14.5 par défaut — fiche de lecture).
   final double tailleCorps;
 
-  const TexteMarkdown(this.contenu, {super.key, this.tailleCorps = 14.5});
+  /// Rendu pour surface SOMBRE (violet/nuit) : corps blanc cassé,
+  /// gras orPastel — l'ancien comportement. Défaut : clair.
+  final bool surFondSombre;
+
+  const TexteMarkdown(this.contenu,
+      {super.key, this.tailleCorps = 14.5, this.surFondSombre = false});
 
   @override
   Widget build(BuildContext context) {
@@ -303,6 +318,17 @@ class TexteMarkdown extends StatelessWidget {
   List<Widget> _construireBloc(_Bloc bloc, bool premier) {
     final margeHaut = premier ? 0.0 : 13.0;
 
+    // ⭐ V4.51 — palette selon le fond : clair (défaut) = encre sombre
+    // + or foncé (lisibles sur blanc ET crème) ; sombre = couleurs
+    // historiques du thème violet.
+    final couleurCorps =
+        surFondSombre ? AppColors.texte : AppColors.encre;
+    final couleurGras =
+        surFondSombre ? AppColors.orPastel : AppColors.orFonce;
+    final couleurTitre =
+        surFondSombre ? AppColors.texte : AppColors.encre;
+    final couleurH3 = surFondSombre ? AppColors.or : AppColors.orFonce;
+
     switch (bloc.type) {
       // ── TITRES : hiérarchie professionnelle ──
       case _TypeBloc.titre:
@@ -312,8 +338,8 @@ class TexteMarkdown extends StatelessWidget {
             SizedBox(height: margeHaut + 5),
             Text.rich(
               TextSpan(children: spansMarkdown(bloc.texte)),
-              style: const TextStyle(
-                color: AppColors.texte,
+              style: TextStyle(
+                color: couleurTitre,
                 fontSize: 19,
                 fontWeight: FontWeight.w800,
                 height: 1.3,
@@ -327,8 +353,8 @@ class TexteMarkdown extends StatelessWidget {
             SizedBox(height: margeHaut + 6),
             Text.rich(
               TextSpan(children: spansMarkdown(bloc.texte)),
-              style: const TextStyle(
-                color: AppColors.texte,
+              style: TextStyle(
+                color: couleurTitre,
                 fontSize: 16.5,
                 fontWeight: FontWeight.w800,
                 height: 1.3,
@@ -349,14 +375,14 @@ class TexteMarkdown extends StatelessWidget {
             Text.rich(
               TextSpan(children: spansMarkdown(
                 bloc.texte,
-                style: const TextStyle(
-                  color: AppColors.or,
+                style: TextStyle(
+                  color: couleurH3,
                   fontSize: 15,
                   fontWeight: FontWeight.w800,
                   height: 1.35,
                 ),
-                styleGras: const TextStyle(
-                  color: AppColors.orPastel,
+                styleGras: TextStyle(
+                  color: couleurGras,
                   fontSize: 15,
                   fontWeight: FontWeight.w800,
                   height: 1.35,
@@ -370,8 +396,8 @@ class TexteMarkdown extends StatelessWidget {
           SizedBox(height: margeHaut + 2),
           Text.rich(
             TextSpan(children: spansMarkdown(bloc.texte)),
-            style: const TextStyle(
-              color: AppColors.texte,
+            style: TextStyle(
+              color: couleurTitre,
               fontSize: 14.5,
               fontWeight: FontWeight.w700,
               height: 1.35,
@@ -389,12 +415,12 @@ class TexteMarkdown extends StatelessWidget {
               children: spansMarkdown(
                 bloc.texte,
                 style: TextStyle(
-                  color: AppColors.texte,
+                  color: couleurCorps,
                   fontSize: tailleCorps,
                   height: 1.7,
                 ),
                 styleGras: TextStyle(
-                  color: AppColors.orPastel,
+                  color: couleurGras,
                   fontSize: tailleCorps,
                   height: 1.7,
                   fontWeight: FontWeight.w800,
@@ -405,6 +431,8 @@ class TexteMarkdown extends StatelessWidget {
         ];
 
       // ── CITATION / VERSET — bloc professionnel bordé d'or ──
+      // (fond pourpre sombre dans les DEUX modes : le texte orPastel
+      // reste lisible sur blanc comme sur violet).
       case _TypeBloc.citation:
         return [
           SizedBox(height: margeHaut + 2),
@@ -465,12 +493,12 @@ class TexteMarkdown extends StatelessWidget {
                       children: spansMarkdown(
                         bloc.texte,
                         style: TextStyle(
-                          color: AppColors.texte,
+                          color: couleurCorps,
                           fontSize: tailleCorps,
                           height: 1.65,
                         ),
                         styleGras: TextStyle(
-                          color: AppColors.orPastel,
+                          color: couleurGras,
                           fontSize: tailleCorps,
                           height: 1.65,
                           fontWeight: FontWeight.w800,
@@ -494,7 +522,7 @@ class TexteMarkdown extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const SizedBox(width: 2),
-                _NumeroOr(texte: bloc.numero),
+                _NumeroOr(texte: bloc.numero, surFondSombre: surFondSombre),
                 const SizedBox(width: 9),
                 Expanded(
                   child: Text.rich(
@@ -502,12 +530,12 @@ class TexteMarkdown extends StatelessWidget {
                       children: spansMarkdown(
                         bloc.texte,
                         style: TextStyle(
-                          color: AppColors.texte,
+                          color: couleurCorps,
                           fontSize: tailleCorps,
                           height: 1.65,
                         ),
                         styleGras: TextStyle(
-                          color: AppColors.orPastel,
+                          color: couleurGras,
                           fontSize: tailleCorps,
                           height: 1.65,
                           fontWeight: FontWeight.w800,
@@ -535,7 +563,8 @@ class TexteMarkdown extends StatelessWidget {
 /// Numéro de liste ordonnée, doré et gras (cercle discret).
 class _NumeroOr extends StatelessWidget {
   final String texte;
-  const _NumeroOr({required this.texte});
+  final bool surFondSombre;
+  const _NumeroOr({required this.texte, this.surFondSombre = false});
 
   @override
   Widget build(BuildContext context) {
@@ -544,8 +573,10 @@ class _NumeroOr extends StatelessWidget {
       child: Text(
         texte,
         textAlign: TextAlign.right,
-        style: const TextStyle(
-          color: AppColors.or,
+        style: TextStyle(
+          // ⭐ V4.51 — or foncé sur fond clair (#C9A227 pur à 13.5 px sur
+          // blanc tombait sous 3:1).
+          color: surFondSombre ? AppColors.or : AppColors.orFonce,
           fontSize: 13.5,
           fontWeight: FontWeight.w800,
           height: 1.6,

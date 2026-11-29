@@ -1,7 +1,7 @@
 name: yeshua_connect
 description: "Mouvement Christ Libère — Application mobile officielle (accueil du ministère, messagerie communautaire Yeshua Connect, hors-ligne complet)"
 publish_to: 'none'
-version: 2.18.1+33
+version: 2.18.2+34
 
 environment:
   sdk: '>=3.5.0 <4.0.0'
@@ -73,6 +73,12 @@ dependencies:
   audioplayers: ^6.1.0
   flutter_sound: ^9.28.0
   url_launcher: ^6.3.0
+
+  # ⭐ V4.51 — version de l'app affichée dans le Profil lue du SYSTÈME
+  # (PackageInfo.version = `version:` du pubspec au build) — plus de
+  # numéro codé en dur périmé. 9.0.1 = compatible Flutter ≥3.19 (CI
+  # et machine locale récente).
+  package_info_plus: ^9.0.1
 
   # ⭐ V2.9 — PARTAGE VIDÉO (feuille de partage native Android/iOS) : même
   # pattern que le ShareModal du web — titre + lien public de la vidéo.

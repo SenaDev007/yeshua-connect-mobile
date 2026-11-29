@@ -18,6 +18,7 @@ import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -332,11 +333,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             label: const Text('Se déconnecter'),
           ),
         const SizedBox(height: 30),
-        const Text(
-          'Christ Libère V2.9 — Mouvement Christ Libère',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: AppColors.encreEteinte, fontSize: 11.5),
-        ),
+        // ⭐ V4.51 — version lue du SYSTÈME (package_info_plus → pubspec
+        // `version:` du build) : plus jamais un numéro codé en dur
+        // périmé (le « V2.9 » était resté figé depuis V2.9).
+        const _PiedVersion(),
       ],
     );
   }
@@ -933,6 +933,40 @@ class _FeuilleEditionProfilState extends ConsumerState<FeuilleEditionProfil> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// ⭐ V4.51 — pied de page « version de l'app » LUE DU SYSTÈME :
+/// package_info_plus renvoie la version du build installé (celle du
+/// `version:` du pubspec à la compilation) — l'affichage suit
+/// automatiquement chaque mise à jour, sans numéro codé en dur.
+class _PiedVersion extends StatefulWidget {
+  const _PiedVersion();
+
+  @override
+  State<_PiedVersion> createState() => _PiedVersionState();
+}
+
+class _PiedVersionState extends State<_PiedVersion> {
+  String _version = '';
+
+  @override
+  void initState() {
+    super.initState();
+    PackageInfo.fromPlatform().then((info) {
+      if (mounted) setState(() => _version = info.version);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      _version.isEmpty
+          ? 'Christ Libère — Mouvement Christ Libère'
+          : 'Christ Libère V$_version — Mouvement Christ Libère',
+      textAlign: TextAlign.center,
+      style: const TextStyle(color: AppColors.encreMoyen, fontSize: 11.5),
     );
   }
 }

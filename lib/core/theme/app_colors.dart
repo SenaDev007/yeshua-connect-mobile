@@ -50,6 +50,11 @@ class AppColors {
   static const Color encre = Color(0xFF1E0F2B);           // texte sombre
   static const Color encreSecondaire = Color(0xFF8A8378); // texte atténué
   static const Color encreEteinte = Color(0xFFB0A89E);    // texte discret
+  // ⭐ V4.51 — gris MOYEN LISIBLE : #8A8378 ne tient qu'à ~3,5:1 sur les
+  // cartes blanches et #B0A89E tombe sous 2,3:1 — illisible en petits
+  // caractères (captures pages Afrika / Pasteur Kongo). #6E675C tient
+  // ~5,5:1 sur blanc comme sur crème → rôle, ville, méta-lignes.
+  static const Color encreMoyen = Color(0xFF6E675C);      // texte atténué lisible
   static const Color bordure = Color(0x268A8378);         // filets ~15 %
 
   // ── Textes ──

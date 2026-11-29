@@ -83,8 +83,11 @@ class ServiteurScreen extends ConsumerWidget {
                         const SizedBox(height: 4),
                         Text(
                           serviteur.role,
+                          // ⭐ V4.51 — encreMoyen (5,5:1) : le gris
+                          // atténué #8A8378 passait mal sur la carte
+                          // blanche en 13 px.
                           style: const TextStyle(
-                            color: AppColors.encreSecondaire,
+                            color: AppColors.encreMoyen,
                             fontSize: 13,
                           ),
                         ),
@@ -93,7 +96,7 @@ class ServiteurScreen extends ConsumerWidget {
                           Row(
                             children: [
                               const Icon(Icons.location_on_outlined,
-                                  size: 13, color: AppColors.encreEteinte),
+                                  size: 13, color: AppColors.encreMoyen),
                               const SizedBox(width: 3),
                               Expanded(
                                 child: Text(
@@ -102,7 +105,7 @@ class ServiteurScreen extends ConsumerWidget {
                                     if (serviteur.pays.isNotEmpty) serviteur.pays,
                                   ].join(' · '),
                                   style: const TextStyle(
-                                    color: AppColors.encreEteinte,
+                                    color: AppColors.encreMoyen,
                                     fontSize: 12,
                                   ),
                                 ),
