@@ -3,6 +3,23 @@ allprojects {
         google()
         mavenCentral()
     }
+
+    // ⭐ V2.18.2 — CONFORMITÉ PLAY « pages mémoire 16 Ko » (exigence nov.
+    // 2025 pour cibler Android 15+) : livekit_client 2.3.4 tire
+    // com.github.paramsen:noise:2.0.0 (jitpack) dont libnoise.so est
+    // aligné 4 Ko sur arm64-v8a → l'AAB est REFUSÉ par Play (« Votre
+    // appli ne prend pas en charge les tailles de page de mémoire de
+    // 16 ko »). LiveKit réédite ce même artefact sous io.livekit:noise
+    // avec le MÊME paquet Java (com.paramsen.noise — drop-in vérifié)
+    // et libnoise.so aligné 16384 sur arm64-v8a et x86_64 (vérifié ELF).
+    // La substitution s'applique à tous les modules, y compris les
+    // plugins Flutter (sous-projets). Rien d'autre ne change : pas de
+    // bump livekit (VideoView retiré ≥2.6.0), pas de code Dart modifié.
+    configurations.all {
+        resolutionStrategy.dependencySubstitution {
+            substitute module('com.github.paramsen:noise') using module('io.livekit:noise:2.0.0')
+        }
+    }
 }
 
 rootProject.buildDir = '../build'
