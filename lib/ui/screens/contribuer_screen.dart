@@ -38,6 +38,13 @@ class _ContribuerScreenState extends ConsumerState<ContribuerScreen> {
   String _passerelle = 'fedapay';
   bool _envoi = false;
 
+  /// ⭐ V4.51 — PAIEMENTS EN LIGNE SUSPENDUS (demande pastorale) : les
+  /// passerelles FedaPay / Paystack sont branchées mais les fonctionnalités
+  /// de paiement ne sont PAS encore ouvertes. Le bouton est désactivé et
+  /// un bandeau l'annonce clairement. Passer à `true` (mobile ET web en
+  /// même temps) pour rouvrir le flux complet.
+  static const bool paiementEnLigneActif = false;
+
   static const _types = {
     'offrande': 'Offrande',
     'dime': 'Dîme',
@@ -64,6 +71,9 @@ class _ContribuerScreenState extends ConsumerState<ContribuerScreen> {
   }
 
   Future<void> _envoyer() async {
+    // ⭐ V4.51 — double protection : le flux est suspendu au niveau UI
+    // (bouton désactivé) ET ici, au cas où.
+    if (!paiementEnLigneActif) return;
     if (!_formulaire.currentState!.validate()) return;
     if (!_montantOk) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -154,6 +164,58 @@ class _ContribuerScreenState extends ConsumerState<ContribuerScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    // ⭐ V4.51 — bandeau « paiements suspendus » : les
+                    // fonctionnalités de paiement en ligne ne sont pas
+                    // encore ouvertes — l'utilisateur doit le savoir
+                    // avant de remplir le formulaire.
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: AppColors.or.withValues(alpha: 0.10),
+                        border: Border.all(
+                          color: AppColors.or.withValues(alpha: 0.45),
+                          width: 1.4,
+                        ),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(Icons.hourglass_top,
+                              color: AppColors.orFonce, size: 22),
+                          const SizedBox(width: 12),
+                          const Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Paiement en ligne indisponible pour le moment',
+                                  style: TextStyle(
+                                    color: AppColors.encre,
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                SizedBox(height: 4),
+                                Text(
+                                  'Les paiements sécurisés (Mobile Money et '
+                                  'carte bancaire) seront ouverts prochainement. '
+                                  'En attendant, votre offrande peut être remise '
+                                  'lors des cultes ou auprès du secrétariat du '
+                                  'Mouvement.',
+                                  style: TextStyle(
+                                    color: AppColors.encreMoyen,
+                                    fontSize: 12.5,
+                                    height: 1.5,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 18),
                     const Text(
                       '« Que chacun donne comme il l\'a résolu en son cœur, '
                       'sans tristesse ni contrainte ; car Dieu aime celui '
@@ -247,10 +309,16 @@ class _ContribuerScreenState extends ConsumerState<ContribuerScreen> {
                     FilledButton(
                       style: FilledButton.styleFrom(
                         backgroundColor: AppColors.or,
+                        disabledBackgroundColor:
+                            AppColors.or.withValues(alpha: 0.35),
                         foregroundColor: AppColors.nuit,
+                        disabledForegroundColor:
+                            AppColors.nuit.withValues(alpha: 0.55),
                         padding: const EdgeInsets.symmetric(vertical: 14),
                       ),
-                      onPressed: _envoi ? null : _envoyer,
+                      // ⭐ V4.51 — bouton désactivé tant que les paiements
+                      // en ligne ne sont pas ouverts (drapeau partagé).
+                      onPressed: (paiementEnLigneActif && !_envoi) ? _envoyer : null,
                       child: _envoi
                           ? const SizedBox(
                               width: 20,
@@ -260,17 +328,24 @@ class _ContribuerScreenState extends ConsumerState<ContribuerScreen> {
                                 color: AppColors.nuit,
                               ),
                             )
-                          : const Text(
-                              'Contribuer',
-                              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                          : Text(
+                              paiementEnLigneActif
+                                  ? 'Contribuer'
+                                  : 'Indisponible pour le moment',
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w800, fontSize: 15),
                             ),
                     ),
                     const SizedBox(height: 10),
-                    const Text(
-                      'Paiement sécurisé sur la page du fournisseur — la '
-                      'confirmation revient automatiquement au Mouvement.',
+                    Text(
+                      paiementEnLigneActif
+                          ? 'Paiement sécurisé sur la page du fournisseur — la '
+                              'confirmation revient automatiquement au Mouvement.'
+                          : 'Paiement en ligne bientôt disponible — merci de '
+                              'votre patience et de votre générosité.',
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: AppColors.encreEteinte, fontSize: 11.5),
+                      style: const TextStyle(
+                          color: AppColors.encreMoyen, fontSize: 11.5),
                     ),
                   ],
                 ),
