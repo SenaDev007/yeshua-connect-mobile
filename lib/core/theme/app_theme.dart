@@ -231,5 +231,23 @@ class AppTheme {
           hintStyle: const TextStyle(color: AppColors.texteSecondaire),
           labelStyle: const TextStyle(color: AppColors.texteSecondaire),
         ),
+        // ⭐ V2.18.5 — BOUTONS SUR CHARTE NUIT : le pourpre du thème clair
+        // (#2A0E3D) se confondait au fond nuit (#1E0F2B) — contraste ≈
+        // 1,06:1, les CTA « Se connecter » / « Créer mon compte » étaient
+        // invisibles (bug constaté). Sur les écrans nuit, les boutons
+        // principaux repassent sur l'OR avec texte nuit (comme le CTA
+        // « Rejoindre » du canal vocal, déjà or).
+        elevatedButtonTheme: ElevatedButtonThemeData(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.or,
+            foregroundColor: AppColors.nuit,
+            disabledBackgroundColor: AppColors.or.withValues(alpha: 0.35),
+            disabledForegroundColor: AppColors.nuitClair,
+            elevation: 0,
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            textStyle: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+          ),
+        ),
       );
 }

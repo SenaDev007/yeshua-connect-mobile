@@ -88,6 +88,17 @@ final StreamController<RemoteMessage> _annoncesRecues =
 final StreamController<RemoteMessage> _annoncesOuvertes =
     StreamController<RemoteMessage>.broadcast();
 
+/// ⭐ V2.18.5 — DIRECTS DE CANAUX : « lorsqu'un direct est lancé, ça doit
+/// sonner sur le téléphone des autres ». Le serveur envoie un push FCM
+/// `data.type = "direct_canal"` à tous les membres du canal ; ici on
+/// différencie le premier plan (SnackBar + shofar, app.dart) des ouvertures
+/// de notification (navigation vers le canal).
+final StreamController<RemoteMessage> _directsRecues =
+    StreamController<RemoteMessage>.broadcast();
+final StreamController<RemoteMessage> _directsOuvertes =
+    StreamController<RemoteMessage>.broadcast();
+RemoteMessage? _directInitiale;
+
 /// Message initial mémorisé (app ouverte depuis une notification alors
 /// qu'elle était TERMINÉE — le flux broadcast pourrait émettre avant
 /// tout abonnement ; la racine de l'app consomme ce cache au démarrage).
@@ -103,6 +114,24 @@ class PushService {
   /// Ce message FCM est-il une ANNONCE DU MINISTÈRE ?
   static bool _estAnnonce(RemoteMessage message) =>
       message.data['type'] == 'annonce_ministere';
+
+  /// ⭐ V2.18.5 — Ce message FCM est-il le lancement d'un DIRECT de canal ?
+  static bool _estDirectCanal(RemoteMessage message) =>
+      message.data['type'] == 'direct_canal';
+
+  /// Directs reçus AU PREMIER PLAN (SnackBar + sonnerie — app.dart s'abonne).
+  static Stream<RemoteMessage> get directsRecues => _directsRecues.stream;
+
+  /// Ouvertures de notification de direct (navigation — app.dart s'abonne).
+  static Stream<RemoteMessage> get directsOuvertes => _directsOuvertes.stream;
+
+  /// Direct d'ouverture mémorisé au lancement (app terminée) — consommé
+  /// UNE fois au démarrage par la racine de l'app, puis null.
+  static RemoteMessage? prendreDirectInitial() {
+    final m = _directInitiale;
+    _directInitiale = null;
+    return m;
+  }
 
   /// Annonces reçues AU PREMIER PLAN (SnackBar — app.dart s'abonne).
   static Stream<RemoteMessage> get annoncesRecues => _annoncesRecues.stream;
@@ -146,12 +175,15 @@ class PushService {
       // la racine affiche un SnackBar (app.dart).
       FirebaseMessaging.onMessage.listen((message) {
         if (_estAnnonce(message)) _annoncesRecues.add(message);
+        // ⭐ V2.18.5 — lancement d'un direct de canal au premier plan.
+        if (_estDirectCanal(message)) _directsRecues.add(message);
       });
 
       // ⭐ V2.17 — Ouverture d'une notification d'annonce (app en
       // arrière-plan) → navigation vers les annonces.
       FirebaseMessaging.onMessageOpenedApp.listen((message) {
         if (_estAnnonce(message)) _annoncesOuvertes.add(message);
+        if (_estDirectCanal(message)) _directsOuvertes.add(message);
       });
 
       // ⭐ V2.17 — Ouverture depuis une notification alors que l'app
@@ -160,6 +192,10 @@ class PushService {
         if (message != null && _estAnnonce(message)) {
           _annonceInitiale = message;
           _annoncesOuvertes.add(message);
+        }
+        if (message != null && _estDirectCanal(message)) {
+          _directInitiale = message;
+          _directsOuvertes.add(message);
         }
       });
 

@@ -225,4 +225,108 @@ class CallsRepository {
       body: {'mode': video ? 'video' : 'audio'},
     );
   }
+
+  // ═══════════════════════════════════════════════════════════════════
+  // ⭐ V2.18.5 — DIRECT INTRA-CANAL (miroir du web V4.51) :
+  // lancer (admin, avec ou sans enregistrement), arrêter (→ fichier),
+  // état (polling), publication en bloc (titre/objet/corps/versets).
+  // ═══════════════════════════════════════════════════════════════════
+
+  /// Canaux vocaux actuellement EN DIRECT (polling ~10 s, même endpoint
+  /// que le web GET /api/yeshua-connect/direct).
+  Future<List<DirectCanalModel>> directsActifs() async {
+    final data = await _api.getJson('/api/yeshua-connect/direct');
+    if (data is Map && data['directs'] is List) {
+      return (data['directs'] as List)
+          .map((d) => DirectCanalModel.fromJson(Map<String, dynamic>.from(d as Map)))
+          .toList();
+    }
+    return const [];
+  }
+
+  /// ADMIN — lance le direct du canal. [enregistrer] : demande posée au
+  /// diffuseur (« faut-il enregistrer ? ») — l'enregistrement est fait
+  /// CÔTÉ SERVEUR (egress LiveKit → R2), indépendamment du client.
+  /// [recordError] non-nul = le direct démarre SANS enregistrement.
+  Future<DirectStopResult> lancerDirect(String conversationId, {required bool enregistrer}) async {
+    final data = await _api.postJson(
+      '/api/yeshua-connect/direct',
+      body: {'conversationId': conversationId, 'action': 'start', 'record': enregistrer},
+    );
+    if (data is Map) {
+      return DirectStopResult(recordError: data['recordError'] as String?);
+    }
+    throw const ApiException('Impossible de lancer le direct.');
+  }
+
+  /// ADMIN — arrête le direct. Si le direct était enregistré :
+  /// [recordingUrl] = fichier (finalisation serveur ~5-15 s après l'arrêt).
+  Future<DirectStopResult> arreterDirect(String conversationId) async {
+    final data = await _api.postJson(
+      '/api/yeshua-connect/direct',
+      body: {'conversationId': conversationId, 'action': 'stop'},
+    );
+    if (data is Map) {
+      return DirectStopResult(
+        recordingUrl: data['recordingUrl'] as String?,
+        recordingAudioOnly: data['recordingAudioOnly'] == true,
+      );
+    }
+    throw const ApiException("Impossible d'arrêter le direct.");
+  }
+
+  /// Publie le récapitulatif du direct EN BLOC : titre, objet, corps et
+  /// versets partent en UN message du canal, avec le fichier enregistré.
+  Future<void> publierDirect(
+    String conversationId, {
+    required String titre,
+    required String objet,
+    required String corps,
+    required List<Map<String, String>> versets,
+    String? recordingUrl,
+    bool recordingAudioOnly = false,
+  }) async {
+    await _api.postJson(
+      '/api/yeshua-connect/direct/publish',
+      body: {
+        'conversationId': conversationId,
+        'titre': titre,
+        'objet': objet,
+        'corps': corps,
+        'versets': versets,
+        if (recordingUrl != null) 'recordingUrl': recordingUrl,
+        'recordingAudioOnly': recordingAudioOnly,
+      },
+    );
+  }
+}
+
+/// ⭐ V2.18.5 — Un canal vocal actuellement en direct (polling).
+class DirectCanalModel {
+  final String channelId;
+  final String by;
+  final String? byAvatar;
+
+  const DirectCanalModel({required this.channelId, required this.by, this.byAvatar});
+
+  factory DirectCanalModel.fromJson(Map<String, dynamic> json) => DirectCanalModel(
+        channelId: (json['channelId'] ?? '').toString(),
+        by: (json['by'] ?? 'Membre').toString(),
+        byAvatar: json['byAvatar'] as String?,
+      );
+}
+
+/// ⭐ V2.18.5 — Résultat du lancement / de l'arrêt du direct.
+class DirectStopResult {
+  /// Lancement : message d'échec de l'enregistrement (le direct démarre
+  /// quand même) — null si tout est parti normalement.
+  final String? recordError;
+
+  /// Arrêt : fichier du direct (si enregistré) + audio pur ou vidéo.
+  final String? recordingUrl;
+  final bool recordingAudioOnly;
+
+  const DirectStopResult({this.recordError, this.recordingUrl, this.recordingAudioOnly = false});
+
+  bool get enregistre => recordingUrl != null;
 }

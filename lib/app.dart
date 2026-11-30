@@ -16,6 +16,7 @@ import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
 import 'state/contenu_controller.dart';
 import 'state/incoming_call_controller.dart';
+import 'ui/screens/splash_screen.dart' show ShofarIntro;
 
 class ChristLibereApp extends ConsumerWidget {
   const ChristLibereApp({super.key});
@@ -68,6 +69,8 @@ class _AnnonceGate extends ConsumerStatefulWidget {
 class _AnnonceGateState extends ConsumerState<_AnnonceGate> {
   StreamSubscription<RemoteMessage>? _abonnementRecues;
   StreamSubscription<RemoteMessage>? _abonnementOuvertes;
+  StreamSubscription<RemoteMessage>? _abonnementDirectsRecues;
+  StreamSubscription<RemoteMessage>? _abonnementDirectsOuvertes;
 
   @override
   void initState() {
@@ -82,11 +85,25 @@ class _AnnonceGateState extends ConsumerState<_AnnonceGate> {
       if (mounted) _ouvrirAnnonces();
     });
 
+    // ⭐ V2.18.5 — DIRECT DE CANAL lancé (demande du pasteur : « ça doit
+    // sonner sur le téléphone des autres ») : premier plan → shofar +
+    // SnackBar avec action Rejoindre ; notification ouverte → le canal.
+    _abonnementDirectsRecues =
+        PushService.directsRecues.listen(_afficherSnackBarDirect);
+    _abonnementDirectsOuvertes = PushService.directsOuvertes.listen((m) {
+      if (mounted) _ouvrirDirect(m);
+    });
+
     // App lancée DEPUIS une notification (elle était terminée) : le flux
     // a peut-être émis avant l'abonnement → cache consommé au démarrage.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && PushService.prendreAnnonceInitiale() != null) {
         _ouvrirAnnonces();
+      }
+      // ⭐ V2.18.5 — cache direct consommé UNE fois (le getter remet null).
+      final directInitial = PushService.prendreDirectInitial();
+      if (mounted && directInitial != null) {
+        _ouvrirDirect(directInitial);
       }
     });
   }
@@ -95,6 +112,8 @@ class _AnnonceGateState extends ConsumerState<_AnnonceGate> {
   void dispose() {
     _abonnementRecues?.cancel();
     _abonnementOuvertes?.cancel();
+    _abonnementDirectsRecues?.cancel();
+    _abonnementDirectsOuvertes?.cancel();
     super.dispose();
   }
 
@@ -110,6 +129,68 @@ class _AnnonceGateState extends ConsumerState<_AnnonceGate> {
     unawaited(ref.read(contenuProvider.notifier).synchroniser());
 
     router.go('/app/annonces');
+  }
+
+  /// ⭐ V2.18.5 — ouvre le CANAL VOCAL du direct (notification ouverte ou
+  /// action « Rejoindre » du SnackBar).
+  void _ouvrirDirect(RemoteMessage message) {
+    final router = GoRouter.of(context);
+    final loc = router.routerDelegate.currentConfiguration.uri.toString();
+    // Jamais au beau milieu d'un appel.
+    if (loc == '/app/appel-entrant' || loc == '/app/appel') return;
+    final conversationId = message.data['conversationId'];
+    if (conversationId == null || conversationId.isEmpty) return;
+    router.push('/app/connect/chat/$conversationId/canal-vocal');
+  }
+
+  /// ⭐ V2.18.5 — direct de canal reçu AU PREMIER PLAN : le shofar sonne
+  /// (sauf mode muet global — la sonnerie des notifications système prend
+  /// le relais en arrière-plan) + SnackBar doré avec action « Rejoindre ».
+  Future<void> _afficherSnackBarDirect(RemoteMessage message) async {
+    await ShofarIntro.jouer();
+    if (!mounted) return;
+    final titre = message.notification?.title ?? '🔴 Direct lancé dans un canal';
+    final corps = message.notification?.body;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: AppColors.pourpre,
+        duration: const Duration(seconds: 8),
+        behavior: SnackBarBehavior.floating,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              titre,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: AppColors.orPastel,
+                fontWeight: FontWeight.w800,
+                fontSize: 13.5,
+              ),
+            ),
+            if (corps != null && corps.isNotEmpty) ...[
+              const SizedBox(height: 3),
+              Text(
+                corps,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: AppColors.texteSecondaire,
+                  fontSize: 12.5,
+                ),
+              ),
+            ],
+          ],
+        ),
+        action: SnackBarAction(
+          label: 'Rejoindre',
+          textColor: AppColors.or,
+          onPressed: () => _ouvrirDirect(message),
+        ),
+      ),
+    );
   }
 
   void _afficherSnackBar(RemoteMessage message) {

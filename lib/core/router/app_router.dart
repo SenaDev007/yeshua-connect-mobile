@@ -278,15 +278,26 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     routes: [
                       GoRoute(
                         path: 'membres',
-                        builder: (context, state) => MembersScreen(
-                          conversationId: state.pathParameters['id']!,
+                        // ⭐ V2.18.5 — sous-thème nuit (l'écran est sur la
+                        // charte nuit : le CTA « Réessayer » pourpre du thème
+                        // clair se confondait au fond).
+                        builder: (context, state) => Theme(
+                          data: AppTheme.themeNuit,
+                          child: MembersScreen(
+                            conversationId: state.pathParameters['id']!,
+                          ),
                         ),
                       ),
                       // ⭐ Canaux vocaux persistants — écran dédié.
                       GoRoute(
                         path: 'canal-vocal',
-                        builder: (context, state) => VoiceChannelScreen(
-                          conversationId: state.pathParameters['id']!,
+                        // ⭐ V2.18.5 — sous-thème nuit (champs nuitClair des
+                        // dialogues enregistrement / publication du direct).
+                        builder: (context, state) => Theme(
+                          data: AppTheme.themeNuit,
+                          child: VoiceChannelScreen(
+                            conversationId: state.pathParameters['id']!,
+                          ),
                         ),
                       ),
                     ],
@@ -370,7 +381,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       final loc = state.uri.toString();
 
       // Session pas encore restaurée : on laisse le splash travailler.
+      // ⭐ V2.18.5 — SAUF pendant le TRAITEMENT d'une connexion/inscription :
+      // AuthController.login() pose status=loading le temps de la requête ;
+      // sans cette exception, le routeur renvoyait vers le splash DÈS LE
+      // CLIC, l'écran de connexion était démonté (loading « statique ») et
+      // l'erreur « identifiant ou mot de passe incorrect » n'apparaissait
+      // qu'après avoir re-cliqué sur « Se connecter ».
       if (status == AuthStatus.unknown || status == AuthStatus.loading) {
+        if (loc == '/login' || loc == '/register') return null;
         return loc == '/' ? null : '/';
       }
 

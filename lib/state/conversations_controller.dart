@@ -40,6 +40,7 @@ class ConversationsState {
 class ConversationsController extends StateNotifier<ConversationsState> {
   final ConversationsRepository _repo = ConversationsRepository();
   Timer? _timer;
+  Timer? _timerPresence;
 
   ConversationsController() : super(const ConversationsState()) {
     rafraichir();
@@ -57,6 +58,16 @@ class ConversationsController extends StateNotifier<ConversationsState> {
         rafraichir(silencieux: true);
       },
     );
+    // ⭐ V2.18.5 — HEARTBEAT DE PRÉSENCE DÉDIÉ (POST /presence, 25 s) :
+    // même cadence que le web. SANS lui, les utilisateurs mobiles ne
+    // remontaient jamais lastSeenAt → « 0 en ligne » dans les compteurs
+    // (bug constaté : web correct, mobile faux).
+    unawaited(_repo.presence());
+    _timerPresence = Timer.periodic(const Duration(seconds: 25), (_) {
+      if (!Connectivite.instance.enLigne) return;
+      if (!AuPremierPlan.instance.actif) return;
+      unawaited(_repo.presence());
+    });
   }
 
   Future<void> rafraichir({bool silencieux = false}) async {
@@ -92,6 +103,7 @@ class ConversationsController extends StateNotifier<ConversationsState> {
   @override
   void dispose() {
     _timer?.cancel();
+    _timerPresence?.cancel();
     super.dispose();
   }
 }

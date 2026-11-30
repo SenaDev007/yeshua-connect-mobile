@@ -14,6 +14,19 @@ class ConversationsRepository {
 
   ConversationsRepository();
 
+  /// ⭐ V2.18.5 — HEARTBEAT DE PRÉSENCE : POST /api/yeshua-connect/presence
+  /// met User.lastSeenAt à now() côté serveur (fenêtre « en ligne » = 90 s).
+  /// Le web l'envoie toutes les 25 s ; le mobile ne l'envoyait JAMAIS →
+  /// les utilisateurs mobiles n'apparaissaient jamais « en ligne » dans les
+  /// compteurs (web correct, mobile faux — constat du pasteur). Best-effort.
+  Future<void> presence() async {
+    try {
+      await _api.postJson('/api/yeshua-connect/presence');
+    } catch (_) {
+      /* hors ligne / serveur injoignable — rien à signaler */
+    }
+  }
+
   /// Liste des conversations visibles — le serveur n'envoie déjà plus les
   /// privés des autres (V3.20) : rien à filtrer côté mobile.
   ///

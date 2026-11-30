@@ -169,35 +169,41 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               size: 38,
             ),
             const SizedBox(width: 10),
+            // ⭐ V2.18.5 — EN-TÊTE CLIQUABLE (parité web V3.4, demande du
+            // pasteur) : taper sur le titre / le nombre de membres ouvre la
+            // liste des membres du canal (comme sur le web).
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          titre,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 16),
+              child: InkWell(
+                onTap: () => context.push('/app/connect/chat/${widget.conversationId}/membres'),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            titre,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 16),
+                          ),
                         ),
-                      ),
-                      if (isDirect) ...[
-                        const SizedBox(width: 5),
-                        const Icon(Icons.lock_outline, size: 12, color: AppColors.or),
+                        if (isDirect) ...[
+                          const SizedBox(width: 5),
+                          const Icon(Icons.lock_outline, size: 12, color: AppColors.or),
+                        ],
                       ],
-                    ],
-                  ),
-                  Text(
-                    _sousTitre(conv, meId),
-                    style: const TextStyle(
-                      color: AppColors.texteSecondaire,
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w400,
                     ),
-                  ),
-                ],
+                    Text(
+                      _sousTitre(conv, meId),
+                      style: const TextStyle(
+                        color: AppColors.texteSecondaire,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w400,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ],

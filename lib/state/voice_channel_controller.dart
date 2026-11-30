@@ -57,6 +57,11 @@ class VoiceChannelState {
   final bool chargement;
   final String? erreur;
 
+  /// ⭐ V2.18.5 — Direct intra-canal ACTIF (polling GET /direct ~10 s) :
+  /// null = aucun direct lancé → « Rejoindre » reste caché et les membres
+  /// voient « Aucun direct en cours » (demande du pasteur).
+  final DirectCanalModel? directActif;
+
   const VoiceChannelState({
     this.conversationId,
     this.nomCanal,
@@ -69,6 +74,7 @@ class VoiceChannelState {
     this.cameraActive = false,
     this.chargement = false,
     this.erreur,
+    this.directActif,
   });
 
   VoiceChannelState copyWith({
@@ -84,6 +90,8 @@ class VoiceChannelState {
     bool? chargement,
     bool clearErreur = false,
     String? erreur,
+    bool clearDirectActif = false,
+    DirectCanalModel? directActif,
   }) =>
       VoiceChannelState(
         conversationId: conversationId ?? this.conversationId,
@@ -97,6 +105,7 @@ class VoiceChannelState {
         cameraActive: cameraActive ?? this.cameraActive,
         chargement: chargement ?? this.chargement,
         erreur: clearErreur ? null : (erreur ?? this.erreur),
+        directActif: clearDirectActif ? null : (directActif ?? this.directActif),
       );
 }
 
@@ -108,6 +117,7 @@ class VoiceChannelController extends Notifier<VoiceChannelState> {
   bool _detruit = false;
   bool _basculeEnVol = false;
   Timer? _gardeFou;
+  Timer? _pollDirects;
   final Set<String> _parleurs = {};
   final Set<int> _idsAgora = {};
 
@@ -115,6 +125,37 @@ class VoiceChannelController extends Notifier<VoiceChannelState> {
   VoiceChannelState build() {
     ref.onDispose(_couperSync);
     return const VoiceChannelState();
+  }
+
+  // ═══════════════════════════════════════════════════════════════════
+  //  ⭐ V2.18.5 — SURVEILLANCE DU DIRECT (polling GET /direct ~10 s)
+  // ═══════════════════════════════════════════════════════════════════
+
+  /// L'écran (même hors connexion) demande la surveillance d'un canal :
+  /// tant qu'un direct est actif dans CE canal, l'état le reflète — c'est
+  /// ce qui conditionne « Rejoindre le direct » vs « Aucun direct en cours ».
+  void surveillerDirects(String conversationId) {
+    _pollDirects?.cancel();
+    Future<void> sonder() async {
+      try {
+        final directs = await _repo.directsActifs();
+        DirectCanalModel? actif;
+        for (final d in directs) {
+          if (d.channelId == conversationId) actif = d;
+        }
+        state = actif == null
+            ? state.copyWith(clearDirectActif: true)
+            : state.copyWith(directActif: actif);
+      } catch (_) {/* best effort — l'UI garde l'état courant */}
+    }
+    sonder();
+    _pollDirects = Timer.periodic(const Duration(seconds: 10), (_) => sonder());
+  }
+
+  /// L'écran est quitté : la surveillance s'arrête (le provider reste).
+  void arreterSurveillance() {
+    _pollDirects?.cancel();
+    _pollDirects = null;
   }
 
   // ═══════════════════════════════════════════════════════════════════
@@ -185,7 +226,79 @@ class VoiceChannelController extends Notifier<VoiceChannelState> {
   Future<void> quitter() async {
     final convId = state.conversationId;
     await _couperInterne();
-    state = VoiceChannelState(conversationId: convId, nomCanal: state.nomCanal);
+    state = VoiceChannelState(
+      conversationId: convId,
+      nomCanal: state.nomCanal,
+      directActif: state.directActif,
+    );
+  }
+
+  // ═══════════════════════════════════════════════════════════════════
+  //  ⭐ V2.18.5 — DIRECT INTRA-CANAL (miroir du web) : lancer / arrêter /
+  //  publier — mêmes endpoints /api/yeshua-connect/direct[/publish].
+  // ═══════════════════════════════════════════════════════════════════
+
+  /// ADMIN — lance le direct (question « enregistrer ? » posée par l'écran),
+  /// puis rejoint automatiquement le canal pour diffuser (comme le web).
+  /// Retourne l'éventuel échec d'enregistrement (quota egress…) pour
+  /// affichage — le direct démarre quand même.
+  Future<String?> lancerDirect({required bool enregistrer}) async {
+    final convId = state.conversationId;
+    final nom = state.nomCanal;
+    if (convId == null) return null;
+    try {
+      final res = await _repo.lancerDirect(convId, enregistrer: enregistrer);
+      // On rejoint le canal pour diffuser (comme le web : auto-join).
+      if (!state.connecte) {
+        await rejoindre(conversationId: convId, nomCanal: nom ?? 'Canal vocal');
+      }
+      return res.recordError;
+    } catch (e) {
+      state = state.copyWith(erreur: e.toString().replaceFirst('Exception: ', ''));
+      return e.toString().replaceFirst('Exception: ', '');
+    }
+  }
+
+  /// ADMIN — arrête le direct. Si le direct était enregistré, l'écran ouvre
+  /// le formulaire de publication EN BLOC avec [DirectStopResult.recordingUrl].
+  Future<DirectStopResult?> arreterDirect() async {
+    final convId = state.conversationId;
+    if (convId == null) return null;
+    try {
+      return await _repo.arreterDirect(convId);
+    } catch (e) {
+      state = state.copyWith(erreur: e.toString().replaceFirst('Exception: ', ''));
+      return null;
+    }
+  }
+
+  /// ADMIN — publie le récapitulatif du direct (titre/objet/corps/versets +
+  /// fichier) : devient UN message du canal, visible web + mobile.
+  Future<bool> publierDirect({
+    required String titre,
+    required String objet,
+    required String corps,
+    required List<Map<String, String>> versets,
+    String? recordingUrl,
+    bool recordingAudioOnly = false,
+  }) async {
+    final convId = state.conversationId;
+    if (convId == null) return false;
+    try {
+      await _repo.publierDirect(
+        convId,
+        titre: titre,
+        objet: objet,
+        corps: corps,
+        versets: versets,
+        recordingUrl: recordingUrl,
+        recordingAudioOnly: recordingAudioOnly,
+      );
+      return true;
+    } catch (e) {
+      state = state.copyWith(erreur: e.toString().replaceFirst('Exception: ', ''));
+      return false;
+    }
   }
 
   // ═══════════════════════════════════════════════════════════════════
@@ -486,6 +599,8 @@ class VoiceChannelController extends Notifier<VoiceChannelState> {
 
   void _couperSync() {
     _detruit = true;
+    _pollDirects?.cancel();
+    _pollDirects = null;
     try {
       _room?.disconnect();
       _agora?.leaveChannel();
