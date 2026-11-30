@@ -1,6 +1,9 @@
 /// Appels audio/vidéo — signalisation REST `calls/signal` (V3.1/V3.20)
-/// + ARBITRAGE MULTIMÉDIA `calls/media` (⭐ V3.21 : LiveKit → Agora → Daily).
+/// + ARBITRAGE MULTIMÉDIA `calls/media` (⭐ V3.21 : LiveKit → Agora → Daily)
+/// + DIRECT DE CANAL : lancer/arrêter/publier + upload GITHUB (V2.18.6).
 library;
+
+import 'dart:io';
 
 import '../api/api_client.dart';
 import '../models/call_model.dart';
@@ -245,9 +248,9 @@ class CallsRepository {
   }
 
   /// ADMIN — lance le direct du canal. [enregistrer] : demande posée au
-  /// diffuseur (« faut-il enregistrer ? ») — l'enregistrement est fait
-  /// CÔTÉ SERVEUR (egress LiveKit → R2), indépendamment du client.
-  /// [recordError] non-nul = le direct démarre SANS enregistrement.
+  /// diffuseur (« faut-il enregistrer ? ») — ⭐ V2.18.6 l'enregistrement est
+  /// fait PAR CET APPAREIL (micro capté pendant le direct) puis envoyé vers
+  /// le stockage GITHUB à l'arrêt (plus de R2 ni d'egress serveur).
   Future<DirectStopResult> lancerDirect(String conversationId, {required bool enregistrer}) async {
     final data = await _api.postJson(
       '/api/yeshua-connect/direct',
@@ -259,8 +262,9 @@ class CallsRepository {
     throw const ApiException('Impossible de lancer le direct.');
   }
 
-  /// ADMIN — arrête le direct. Si le direct était enregistré :
-  /// [recordingUrl] = fichier (finalisation serveur ~5-15 s après l'arrêt).
+  /// ADMIN — arrête le direct (côté serveur). Le fichier, lui, est arrêté
+  /// puis envoyé vers GitHub PAR LE CONTRÔLEUR (capture locale) — voir
+  /// VoiceChannelController.arreterDirect.
   Future<DirectStopResult> arreterDirect(String conversationId) async {
     final data = await _api.postJson(
       '/api/yeshua-connect/direct',
@@ -273,6 +277,31 @@ class CallsRepository {
       );
     }
     throw const ApiException("Impossible d'arrêter le direct.");
+  }
+
+  /// ⭐ V2.18.6 — envoie le fichier du direct (m4a capté localement) vers le
+  /// stockage GITHUB du ministère via /api/yeshua-connect/direct/upload —
+  /// demande du pasteur : « c'est dans notre stockage GitHub qu'il faut
+  /// stocker les fichiers, et c'est depuis ce stockage GitHub que nous
+  /// allons lire les différents fichiers » (PLUS DE R2).
+  /// Retourne l'URL publique de lecture (raw.githubusercontent.com ou
+  /// github.com/…/releases/download/… pour les directs > 75 Mo).
+  Future<String> uploadEnregistrementDirect(
+    String cheminFichier, {
+    required String conversationId,
+  }) async {
+    final nom = cheminFichier.split(Platform.pathSeparator).last;
+    final form = FormData.fromMap({
+      'conversationId': conversationId,
+      'audioOnly': 'true',
+      'ext': 'm4a',
+      'file': await MultipartFile.fromFile(cheminFichier, filename: nom),
+    });
+    final data = await _api.postFormJson('/api/yeshua-connect/direct/upload', form);
+    if (data is Map && data['url'] is String) {
+      return data['url'] as String;
+    }
+    throw const ApiException("Échec de l'envoi de l'enregistrement vers le stockage GitHub.");
   }
 
   /// Publie le récapitulatif du direct EN BLOC : titre, objet, corps et

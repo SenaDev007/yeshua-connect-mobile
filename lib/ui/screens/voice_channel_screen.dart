@@ -219,7 +219,7 @@ class _VoiceChannelScreenState extends ConsumerState<VoiceChannelScreen> {
                   side: const BorderSide(color: AppColors.or),
                   padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
                 ),
-                onPressed: () => _demanderLancement(context, ref, etat),
+                onPressed: () => _demanderLancement(context, ref),
                 icon: const Icon(Icons.podcasts),
                 label: const Text('Lancer un direct dans le canal', style: TextStyle(fontWeight: FontWeight.w800)),
               )
@@ -259,8 +259,10 @@ class _VoiceChannelScreenState extends ConsumerState<VoiceChannelScreen> {
   }
 
   /// ⭐ V2.18.5 — demande du pasteur : la question « faut-il enregistrer ? »
-  /// est posée AVANT le lancement du direct (réponse serveur : egress → R2).
-  Future<void> _demanderLancement(BuildContext context, WidgetRef ref, VoiceChannelState etat) async {
+  /// est posée AVANT le lancement du direct. ⭐ V2.18.6 : le SON est capté
+  /// par CET appareil puis envoyé vers le STOCKAGE GITHUB à l'arrêt (plus
+  /// de R2 ni d'egress serveur).
+  Future<void> _demanderLancement(BuildContext context, WidgetRef ref) async {
     final enregistrer = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -271,8 +273,9 @@ class _VoiceChannelScreenState extends ConsumerState<VoiceChannelScreen> {
           style: TextStyle(color: AppColors.texte, fontSize: 17, fontWeight: FontWeight.w800),
         ),
         content: Text(
-          'Le fichier (${etat.videoMode ? "vidéo" : "audio"}) du direct sera sauvegardé, puis '
-          'publiable EN BLOC — titre, objet, corps et versets — à la fin du direct.',
+          'Le SON du direct sera enregistré par votre téléphone puis sauvegardé '
+          'dans le stockage GitHub du ministère, et publiable EN BLOC — titre, '
+          'objet, corps et versets — à la fin du direct.',
           style: const TextStyle(color: AppColors.texteSecondaire, fontSize: 13, height: 1.5),
         ),
         actions: [

@@ -20,11 +20,14 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:livekit_client/livekit_client.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:record/record.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../data/repositories/calls_repository.dart';
@@ -120,6 +123,16 @@ class VoiceChannelController extends Notifier<VoiceChannelState> {
   Timer? _pollDirects;
   final Set<String> _parleurs = {};
   final Set<int> _idsAgora = {};
+
+  // ⭐ V2.18.6 — ENREGISTREMENT LOCAL DU DIRECT : le micro de CET appareil
+  // (le diffuseur) est capté pendant le direct dans un m4a temporaire, puis
+  // envoyé vers le STOCKAGE GITHUB du ministère à l'arrêt — demande du
+  // pasteur : « c'est dans notre stockage GitHub qu'il faut stocker les
+  // fichiers, et c'est depuis ce stockage GitHub que nous allons lire les
+  // différents fichiers » (PLUS DE R2, PLUS D'EGRESS SERVEUR).
+  final Record _enregistreur = Record();
+  String? _cheminEnregistrement;
+  bool _enregistrementEnCours = false;
 
   @override
   VoiceChannelState build() {
@@ -234,14 +247,95 @@ class VoiceChannelController extends Notifier<VoiceChannelState> {
   }
 
   // ═══════════════════════════════════════════════════════════════════
+  //  ⭐ V2.18.6 — ENREGISTREMENT LOCAL DU DIRECT → STOCKAGE GITHUB
+  // ═══════════════════════════════════════════════════════════════════
+
+  /// Démarre la capture du micro de CET appareil (le diffuseur) — le son du
+  /// direct est gardé dans un m4a temporaire, envoyé vers GitHub à l'arrêt.
+  /// L'enregistrement est OPTIONNEL : en cas d'échec (micro refusé,
+  /// simultanéité RTC…), le direct démarre quand même et l'erreur est
+  /// affichée — même contrat que l'ancien egress serveur.
+  Future<void> _demarrerEnregistrementLocal() async {
+    try {
+      if (!await _enregistreur.hasPermission()) {
+        state = state.copyWith(
+          erreur:
+              'Enregistrement impossible : le micro n\u2019est pas autorisé. Le direct démarre sans enregistrement.',
+        );
+        return;
+      }
+      final dir = await getTemporaryDirectory();
+      final chemin =
+          '${dir.path}/direct-${DateTime.now().millisecondsSinceEpoch}.m4a';
+      await _enregistreur.start(
+        const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 128000),
+        path: chemin,
+      );
+      _cheminEnregistrement = chemin;
+      _enregistrementEnCours = true;
+    } catch (e) {
+      _enregistrementEnCours = false;
+      _cheminEnregistrement = null;
+      state = state.copyWith(
+        erreur:
+            'Enregistrement du direct impossible sur cet appareil (${e.toString().replaceFirst('Exception: ', '')}). Le direct démarre sans enregistrement.',
+      );
+    }
+  }
+
+  /// Stoppe la capture puis envoie le fichier vers le STOCKAGE GITHUB
+  /// (raw.githubusercontent.com ou releases/download > 75 Mo). Retourne
+  /// l'URL publique de lecture — null si rien n'était enregistré ou si
+  /// l'envoi a échoué (le direct s'arrête quand même ; le m4a reste sur
+  /// l'appareil pour ne rien perdre).
+  Future<String?> _arreterEtUploaderEnregistrement() async {
+    if (!_enregistrementEnCours) return null;
+    _enregistrementEnCours = false;
+    String? chemin;
+    try {
+      // stop() finalise le fichier m4a et renvoie son chemin (comme les
+      // notes vocales d'intercession).
+      chemin = await _enregistreur.stop() ?? _cheminEnregistrement;
+    } catch (_) {
+      chemin = _cheminEnregistrement;
+    }
+    _cheminEnregistrement = null;
+    if (chemin == null) return null;
+    final fichier = File(chemin);
+    try {
+      if (!await fichier.exists() || await fichier.length() == 0) return null;
+    } catch (_) {
+      return null;
+    }
+    final convId = state.conversationId;
+    if (convId == null) return null;
+    try {
+      final url = await _repo.uploadEnregistrementDirect(chemin, conversationId: convId);
+      // Fichier parti dans GitHub → on libère le stockage temporaire.
+      try {
+        await fichier.delete();
+      } catch (_) {}
+      return url;
+    } catch (e) {
+      state = state.copyWith(
+        erreur:
+            'Direct arrêté — l\u2019envoi du fichier au stockage GitHub a échoué (${e.toString().replaceFirst('Exception: ', '')}). Le son reste sur l\u2019appareil : $chemin',
+      );
+      return null;
+    }
+  }
+
+  // ═══════════════════════════════════════════════════════════════════
   //  ⭐ V2.18.5 — DIRECT INTRA-CANAL (miroir du web) : lancer / arrêter /
   //  publier — mêmes endpoints /api/yeshua-connect/direct[/publish].
   // ═══════════════════════════════════════════════════════════════════
 
   /// ADMIN — lance le direct (question « enregistrer ? » posée par l'écran),
   /// puis rejoint automatiquement le canal pour diffuser (comme le web).
-  /// Retourne l'éventuel échec d'enregistrement (quota egress…) pour
-  /// affichage — le direct démarre quand même.
+  /// ⭐ V2.18.6 : si [enregistrer], la capture du micro démarre sur CET
+  /// appareil — le fichier partira vers le stockage GITHUB à l'arrêt.
+  /// Retourne l'éventuel échec d'enregistrement pour affichage — le direct
+  /// démarre quand même.
   Future<String?> lancerDirect({required bool enregistrer}) async {
     final convId = state.conversationId;
     final nom = state.nomCanal;
@@ -252,6 +346,10 @@ class VoiceChannelController extends Notifier<VoiceChannelState> {
       if (!state.connecte) {
         await rejoindre(conversationId: convId, nomCanal: nom ?? 'Canal vocal');
       }
+      // ⭐ V2.18.6 — capture locale du son du direct (fichier → GitHub).
+      if (enregistrer) {
+        await _demarrerEnregistrementLocal();
+      }
       return res.recordError;
     } catch (e) {
       state = state.copyWith(erreur: e.toString().replaceFirst('Exception: ', ''));
@@ -259,13 +357,24 @@ class VoiceChannelController extends Notifier<VoiceChannelState> {
     }
   }
 
-  /// ADMIN — arrête le direct. Si le direct était enregistré, l'écran ouvre
-  /// le formulaire de publication EN BLOC avec [DirectStopResult.recordingUrl].
+  /// ADMIN — arrête le direct. Si le direct était ENREGISTRÉ sur cet
+  /// appareil, le m4a est envoyé vers le stockage GitHub puis le formulaire
+  /// de publication EN BLOC s'ouvre avec [DirectStopResult.recordingUrl]
+  /// (URL GitHub — lue ensuite depuis GitHub, web comme mobile).
   Future<DirectStopResult?> arreterDirect() async {
     final convId = state.conversationId;
     if (convId == null) return null;
     try {
-      return await _repo.arreterDirect(convId);
+      // ① Le serveur arrête le direct pour tout le monde (immédiat).
+      final res = await _repo.arreterDirect(convId);
+      // ② La capture locale s'arrête et le fichier part vers GitHub.
+      final url = await _arreterEtUploaderEnregistrement();
+      if (url != null) {
+        return DirectStopResult(recordingUrl: url, recordingAudioOnly: true);
+      }
+      // Rien n'était enregistré (ou envoi en échec — l'erreur est dans
+      // [VoiceChannelState.erreur]) : le formulaire partira sans fichier.
+      return DirectStopResult(recordingAudioOnly: true);
     } catch (e) {
       state = state.copyWith(erreur: e.toString().replaceFirst('Exception: ', ''));
       return null;

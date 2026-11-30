@@ -1,7 +1,7 @@
 name: yeshua_connect
 description: "Mouvement Christ Libère — Application mobile officielle (accueil du ministère, messagerie communautaire Yeshua Connect, hors-ligne complet)"
 publish_to: 'none'
-version: 2.18.5+37
+version: 2.18.6+38
 
 environment:
   sdk: '>=3.5.0 <4.0.0'
