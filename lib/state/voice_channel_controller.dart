@@ -130,7 +130,7 @@ class VoiceChannelController extends Notifier<VoiceChannelState> {
   // pasteur : « c'est dans notre stockage GitHub qu'il faut stocker les
   // fichiers, et c'est depuis ce stockage GitHub que nous allons lire les
   // différents fichiers » (PLUS DE R2, PLUS D'EGRESS SERVEUR).
-  final Record _enregistreur = Record();
+  final AudioRecorder _enregistreur = AudioRecorder();
   String? _cheminEnregistrement;
   bool _enregistrementEnCours = false;
 

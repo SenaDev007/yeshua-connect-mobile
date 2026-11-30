@@ -5,6 +5,8 @@ library;
 
 import 'dart:io';
 
+import 'package:dio/dio.dart';
+
 import '../api/api_client.dart';
 import '../models/call_model.dart';
 
