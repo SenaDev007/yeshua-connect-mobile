@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../state/auth_controller.dart';
+import '../theme/app_theme.dart';
 import '../../ui/screens/accueil_screen.dart';
 import '../../ui/screens/annonces_ministere_screen.dart';
 import '../../ui/screens/annonces_screen.dart';
@@ -94,15 +95,26 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/login',
-        builder: (context, state) =>
-            LoginScreen(emailInitial: state.extra as String?),
+        // ⭐ V2.18.4 — SOUS-THÈME NUIT : le thème global « pattern landing »
+        // (V4.47) a des champs à fond blanc ; sur ces écrans à charte nuit
+        // le texte saisi clair devenait invisible (blanc sur blanc). Le
+        // sous-thème redonne aux champs le fond nuitClair avec indices/
+        // labels lisibles — voir AppTheme.themeNuit.
+        builder: (context, state) => Theme(
+          data: AppTheme.themeNuit,
+          child: LoginScreen(emailInitial: state.extra as String?),
+        ),
       ),
       // ⭐ V2.10 — INSCRIPTION (parité web /register) : publique, comme
       // la connexion. `extra` véhicule l'email après inscription pour le
       // pré-remplissage du champ de connexion.
       GoRoute(
         path: '/register',
-        builder: (context, state) => const RegisterScreen(),
+        // ⭐ V2.18.4 — sous-thème nuit (même bug de champs que /login).
+        builder: (context, state) => Theme(
+          data: AppTheme.themeNuit,
+          child: const RegisterScreen(),
+        ),
       ),
 
       // ═════════════════════════════════════════════════════════════
@@ -137,9 +149,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           // bibliothèque s'affiche (tous les ouvrages + compteurs totaux).
           GoRoute(
             path: 'bibliotheque',
-            builder: (context, state) => BibliothequeScreen(
-              espaceInitiale: espaceDepuisTexte(
-                state.uri.queryParameters['espace'],
+            // ⭐ V2.18.4 — sous-thème nuit (champs nuitClair lisibles).
+            builder: (context, state) => Theme(
+              data: AppTheme.themeNuit,
+              child: BibliothequeScreen(
+                espaceInitiale: espaceDepuisTexte(
+                  state.uri.queryParameters['espace'],
+                ),
               ),
             ),
           ),
@@ -232,19 +248,33 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   // ⭐ V1.5 — Live public (viewer, mode YouTube V3.22).
                   GoRoute(
                     path: 'live',
-                    builder: (context, state) => const LiveScreen(),
+                    // ⭐ V2.18.4 — sous-thème nuit (champs nuitClair).
+                    builder: (context, state) => Theme(
+                      data: AppTheme.themeNuit,
+                      child: const LiveScreen(),
+                    ),
                     routes: [
                       GoRoute(
                         path: ':id',
-                        builder: (context, state) =>
-                            LiveScreen(liveId: state.pathParameters['id']),
+                        // ⭐ V2.18.4 — sous-thème nuit (champs nuitClair).
+                        builder: (context, state) => Theme(
+                          data: AppTheme.themeNuit,
+                          child:
+                              LiveScreen(liveId: state.pathParameters['id']),
+                        ),
                       ),
                     ],
                   ),
                   GoRoute(
                     path: 'chat/:id',
-                    builder: (context, state) =>
-                        ChatScreen(conversationId: state.pathParameters['id']!),
+                    // ⭐ V2.18.4 — sous-thème nuit : les champs de message
+                    // (texte clair explicite) étaient invisibles sur le
+                    // fill blanc hérité du thème global.
+                    builder: (context, state) => Theme(
+                      data: AppTheme.themeNuit,
+                      child:
+                          ChatScreen(conversationId: state.pathParameters['id']!),
+                    ),
                     routes: [
                       GoRoute(
                         path: 'membres',
@@ -315,7 +345,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   ),
                   GoRoute(
                     path: 'annonces',
-                    builder: (context, state) => const AnnoncesScreen(),
+                    // ⭐ V2.18.4 — sous-thème nuit (champs nuitClair).
+                    builder: (context, state) => Theme(
+                      data: AppTheme.themeNuit,
+                      child: const AnnoncesScreen(),
+                    ),
                   ),
                   // ⭐ V4.21 — route 'programmes' SUPPRIMÉE (messagerie
                   // programmée retirée de la plateforme).

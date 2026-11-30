@@ -201,4 +201,35 @@ class AppTheme {
       progressIndicatorTheme: const ProgressIndicatorThemeData(color: AppColors.or),
     );
   }
+
+  /// ⭐ V2.18.4 — SOUS-THÈME CHARTE NUIT : variante du thème principal
+  /// pour les écrans immersifs à fond nuit (connexion, inscription,
+  /// messagerie, annonces, live, bibliothèque).
+  ///
+  /// Pourquoi : depuis la bascule « pattern landing » (V4.47) le thème
+  /// global est CLAIR — `inputDecorationTheme.fillColor` = carte
+  /// **blanche**. Les écrans nuit héritaient de ce fond blanc de champ
+  /// avec un texte saisi clair (`AppColors.texte`) → texte blanc sur
+  /// champ blanc, illisible (bug constaté sur connexion/inscription).
+  /// Ici les champs repassent sur `nuitClair` avec indices/labels
+  /// `texteSecondaire`, et le texte hérité (champs sans style explicite)
+  /// devient clair via le textTheme — boutons, snackbar, checkboxes,
+  /// bordures de focus restent ceux du thème principal (zéro régression
+  /// visuelle sur les CTA).
+  static ThemeData get themeNuit => theme.copyWith(
+        scaffoldBackgroundColor: AppColors.nuit,
+        colorScheme: theme.colorScheme.copyWith(
+          surface: AppColors.nuitClair,
+          onSurface: AppColors.texte,
+        ),
+        textTheme: theme.textTheme.apply(
+          bodyColor: AppColors.texte,
+          displayColor: AppColors.texte,
+        ),
+        inputDecorationTheme: theme.inputDecorationTheme.copyWith(
+          fillColor: AppColors.nuitClair,
+          hintStyle: const TextStyle(color: AppColors.texteSecondaire),
+          labelStyle: const TextStyle(color: AppColors.texteSecondaire),
+        ),
+      );
 }
