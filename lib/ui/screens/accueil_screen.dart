@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/formatters.dart';
 import '../../data/models/contenu_models.dart';
 import '../../state/auth_controller.dart';
 import '../../state/contenu_controller.dart';
@@ -142,6 +143,14 @@ class AccueilScreen extends ConsumerWidget {
                 child: _BandeauLive(live: contenu.liveEnCours!),
               ),
             ),
+
+          // ── ⭐ V2.18.8 — BANDEAU « ANNONCES & ACTUALITÉS » : les
+          // dernières publications du back-office (même source que le
+          // site, web V4.53) défilent horizontalement — image de
+          // couverture, type (Annonce/Actualité), date. Un appui ouvre
+          // la page complète des publications. ──
+          if (!contenu.jamaisSynchronise && contenu.annonces.isNotEmpty)
+            const SliverToBoxAdapter(child: _BandeauPublications()),
 
           // ── Contenu principal ──
           SliverPadding(
@@ -487,8 +496,10 @@ class _GrilleSections extends StatelessWidget {
         icone: Icons.public,
         route: '/app/disperses',
       ),
+      // ⭐ V2.18.8 — retitré (web V4.53) : le back-office publie des
+      // annonces ET des actualités, même page, mêmes médias (image, vidéo).
       const _TuileSection(
-        titre: 'Annonces',
+        titre: 'Annonces & Actualités',
         sousTitre: 'La voix officielle du ministère',
         icone: Icons.campaign_outlined,
         route: '/app/annonces',
@@ -780,6 +791,229 @@ class _ApercuRendezVous extends StatelessWidget {
             onPressed: () => context.push('/app/rendez-vous'),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// ⭐ V2.18.8 — BANDEAU « ANNONCES & ACTUALITÉS » (web V4.53) : les
+/// dernières publications du back-office défilent horizontalement sur
+/// l'accueil — image de couverture (ou médaillon du type), badge
+/// Annonce/Actualité, date. La source est UNIQUE : /api/app/sync (miroir
+/// SQLite), donc le contenu affiché est le même que sur le site web.
+class _BandeauPublications extends ConsumerWidget {
+  const _BandeauPublications();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final contenu = ref.watch(contenuProvider);
+
+    // Tri commun de la page des publications : à la une → urgences → date.
+    final publications = [...contenu.annonces]..sort((a, b) {
+        if (a.aLaUne != b.aLaUne) return a.aLaUne ? -1 : 1;
+        if (a.estUrgente != b.estUrgente) return a.estUrgente ? -1 : 1;
+        return b.publieLe.compareTo(a.publieLe);
+      });
+    final huit = publications.take(8).toList();
+    if (huit.isEmpty) return const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 18, 16, 2),
+          child: Row(
+            children: [
+              const Icon(Icons.campaign_outlined, size: 18, color: AppColors.or),
+              const SizedBox(width: 8),
+              const Text(
+                'Annonces & Actualités',
+                style: TextStyle(
+                  color: AppColors.encre,
+                  fontSize: 16.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const Spacer(),
+              TextButton(
+                onPressed: () => context.push('/app/annonces'),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  minimumSize: const Size(0, 32),
+                ),
+                child: const Text(
+                  'Tout voir',
+                  style: TextStyle(
+                    color: AppColors.or,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        SizedBox(
+          height: 186,
+          child: ListView.separated(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            scrollDirection: Axis.horizontal,
+            itemCount: huit.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 10),
+            itemBuilder: (context, i) {
+              final p = huit[i];
+              final date = DateTime.tryParse(p.publieLe);
+              final estActualite = p.estActualite;
+              return GestureDetector(
+                onTap: () => context.push('/app/annonces'),
+                child: Container(
+                  width: 240,
+                  decoration: BoxDecoration(
+                    color: AppColors.carte,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: (estActualite
+                              ? AppColors.violetHalo
+                              : AppColors.or)
+                          .withValues(alpha: 0.4),
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.or.withValues(alpha: 0.12),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(13),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Couverture ou médaillon du type (annonce = or,
+                        // actualité = violet) — jamais de zone vide.
+                        SizedBox(
+                          height: 92,
+                          width: double.infinity,
+                          child: p.imageUrl.isNotEmpty
+                              ? Image.network(
+                                  p.imageUrl,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) =>
+                                      _FondTypePublication(
+                                          estActualite: estActualite),
+                                )
+                              : _FondTypePublication(estActualite: estActualite),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.all(10),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    estActualite
+                                        ? Icons.newspaper_outlined
+                                        : Icons.campaign_outlined,
+                                    size: 12,
+                                    color: estActualite
+                                        ? AppColors.violetHalo
+                                        : AppColors.or,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    estActualite ? 'ACTUALITÉ' : 'ANNONCE',
+                                    style: TextStyle(
+                                      color: estActualite
+                                          ? AppColors.violetHalo
+                                          : AppColors.orFonce,
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 0.7,
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  if (date != null)
+                                    Text(
+                                      Formatters.jour(date),
+                                      style: const TextStyle(
+                                        color: AppColors.encreEteinte,
+                                        fontSize: 10,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 5),
+                              Expanded(
+                                child: Text(
+                                  p.titre,
+                                  maxLines: 3,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: AppColors.encre,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w800,
+                                    height: 1.25,
+                                  ),
+                                ),
+                              ),
+                              if (p.videoUrl.isNotEmpty)
+                                const Row(
+                                  children: [
+                                    Icon(Icons.play_circle_fill_rounded,
+                                        size: 13, color: AppColors.violetRoyal),
+                                    SizedBox(width: 3),
+                                    Text(
+                                      'Vidéo disponible',
+                                      style: TextStyle(
+                                        color: AppColors.violetRoyal,
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Fond décoratif d'une publication SANS image de couverture : dégradé
+/// du type (annonce = or enflammé, actualité = violet royal) + icône.
+class _FondTypePublication extends StatelessWidget {
+  final bool estActualite;
+
+  const _FondTypePublication({required this.estActualite});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        // feuOr / nuitRoyale sont des List<Color> du thème (V2.17).
+        gradient: LinearGradient(
+          colors: estActualite ? AppColors.nuitRoyale : AppColors.feuOr,
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
+      child: Center(
+        child: Icon(
+          estActualite ? Icons.newspaper_outlined : Icons.campaign_outlined,
+          size: 36,
+          color: Colors.white.withValues(alpha: 0.85),
+        ),
       ),
     );
   }

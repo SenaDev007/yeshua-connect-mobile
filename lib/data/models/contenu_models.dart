@@ -339,7 +339,11 @@ class VieTransformeeModele {
       );
 }
 
-/// Annonce officielle du ministère (secrétariat).
+/// Publication du ministère (secrétariat) — ⭐ V2.18.8 : ANNONCE ou
+/// ACTUALITÉ (back-office « rédaction », même source que le site web).
+/// Champs média complets : image de couverture, VIDÉO (annonces vidéo
+/// uploadées du back-office → stockage GitHub), chapeau, auteur affiché,
+/// mise en avant — alimentés par /api/app/sync (web V4.53).
 class AnnonceMinistereModele {
   final String id;
   final String titre;
@@ -347,12 +351,37 @@ class AnnonceMinistereModele {
   final String categorie; // generale | live | evenement | urgence
   final String publieLe;
 
+  /// ⭐ V2.18.8 — type de publication : « annonce » (défaut, anciens
+  /// bundles) ou « actualite ». Une seule table côté serveur, deux types.
+  final String type;
+
+  /// Chapeau rédactionnel (sous-titre affiché sous le titre).
+  final String chapeau;
+
+  /// Image de couverture (stockage GitHub du ministère).
+  final String imageUrl;
+
+  /// Fichier vidéo de la publication (annonces vidéo) — stockage GitHub.
+  final String videoUrl;
+
+  /// Nom de l'auteur affiché (style média : « Secrétariat du Mouvement »).
+  final String auteur;
+
+  /// Mise en avant : passe en tête du registre et du bandeau d'accueil.
+  final bool aLaUne;
+
   const AnnonceMinistereModele({
     required this.id,
     required this.titre,
     required this.contenu,
     this.categorie = 'generale',
     this.publieLe = '',
+    this.type = 'annonce',
+    this.chapeau = '',
+    this.imageUrl = '',
+    this.videoUrl = '',
+    this.auteur = '',
+    this.aLaUne = false,
   });
 
   factory AnnonceMinistereModele.fromJson(Map<String, dynamic> json) =>
@@ -362,9 +391,18 @@ class AnnonceMinistereModele {
         contenu: json['content'] as String? ?? '',
         categorie: json['category'] as String? ?? 'generale',
         publieLe: json['publishedAt'] as String? ?? '',
+        type: json['type'] as String? ?? 'annonce',
+        chapeau: json['lead'] as String? ?? '',
+        imageUrl: json['imageUrl'] as String? ?? '',
+        videoUrl: json['videoUrl'] as String? ?? '',
+        auteur: json['authorName'] as String? ?? '',
+        aLaUne: json['isFeatured'] == true,
       );
 
   bool get estUrgente => categorie == 'urgence';
+
+  /// ⭐ V2.18.8 — est-ce une ACTUALITÉ (et non une annonce classique) ?
+  bool get estActualite => type == 'actualite';
 }
 
 /// Live programmé à venir.

@@ -369,7 +369,7 @@ class _MenuTiroirState extends ConsumerState<MenuTiroir> {
                       ),
                       _ItemMenu(
                         icone: Icons.campaign_outlined,
-                        libelle: 'Annonces',
+                        libelle: 'Annonces & Actualités',
                         badge: contenu.annonces.isEmpty
                             ? null
                             : '${contenu.annonces.length}',
