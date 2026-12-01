@@ -345,6 +345,14 @@ class _MenuTiroirState extends ConsumerState<MenuTiroir> {
                         actif: uri == '/app/calendrier',
                         onTap: () => _aller('/app/calendrier'),
                       ),
+                      // ⭐ V2.18.9 — Galerie photos du ministère (web V4.54)
+                      // : défilement auto 5 s avec légendes, même source.
+                      _ItemMenu(
+                        icone: Icons.photo_library_outlined,
+                        libelle: 'Galerie',
+                        actif: uri == '/app/galerie',
+                        onTap: () => _aller('/app/galerie'),
+                      ),
                       const _GroupeMenu(label: 'COMMUNAUTÉ'),
                       _ItemMenu(
                         icone: Icons.forum_outlined,

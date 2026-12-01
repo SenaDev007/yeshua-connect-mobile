@@ -405,6 +405,93 @@ class AnnonceMinistereModele {
   bool get estActualite => type == 'actualite';
 }
 
+/// ⭐ V2.18.9 — PHOTO DE LA GALERIE du ministère (web V4.54) : chaque
+/// photo porte SON TEXTE ACCOMPAGNANT (légende) paramétré au back-office
+/// au moment de l'ajout — « les photos défilent chaque 5 secondes avec
+/// des textes qui accompagnent » (directive du pasteur). Source unique :
+/// bundle /api/app/sync (clé « galerie »), même registre que le site.
+class PhotoGalerieModele {
+  final String id;
+  final String imageUrl;
+  final String titre;
+  final String legende;
+  final int ordre;
+
+  const PhotoGalerieModele({
+    required this.id,
+    required this.imageUrl,
+    this.titre = '',
+    this.legende = '',
+    this.ordre = 0,
+  });
+
+  factory PhotoGalerieModele.fromJson(Map<String, dynamic> json) =>
+      PhotoGalerieModele(
+        id: json['id'] as String? ?? '',
+        imageUrl: json['imageUrl'] as String? ?? '',
+        titre: json['titre'] as String? ?? '',
+        legende: json['legende'] as String? ?? '',
+        ordre: json['ordre'] is num ? (json['ordre'] as num).toInt() : 0,
+      );
+}
+
+/// ⭐ V2.18.9 — CONTACT DE DON (web V4.54) : nom + numéro WhatsApp —
+/// ÉDITABLES au back-office (/admin/parametres → SiteSetting). La page
+/// Contribuer du mobile affiche ces contacts ; plus jamais codés en dur.
+class ContactDonModele {
+  final String nom;
+  final String telephone;
+
+  const ContactDonModele({this.nom = '', this.telephone = ''});
+
+  factory ContactDonModele.fromJson(Map<String, dynamic> json) =>
+      ContactDonModele(
+        nom: json['nom'] as String? ?? '',
+        telephone: json['telephone'] as String? ?? '',
+      );
+
+  /// Lien WhatsApp (wa.me) — chiffres seuls ; null si trop court.
+  String? get lienWa {
+    final chiffres = telephone.replaceAll(RegExp(r'\D'), '');
+    return chiffres.length >= 6 ? 'https://wa.me/$chiffres' : null;
+  }
+}
+
+/// Les deux contacts de don (Sœur Reine / Sœur Afrika). Défauts = affiche
+/// officielle « DONATION » — utilisés si le bundle n'a pas encore la clé
+/// « contacts » (ancienne version web) ou si un contact est vide.
+class ContactsDonModele {
+  final ContactDonModele reine;
+  final ContactDonModele afrika;
+
+  const ContactsDonModele({
+    this.reine = const ContactDonModele(
+      nom: 'Sœur Reine',
+      telephone: '+225 07 88 88 03 53',
+    ),
+    this.afrika = const ContactDonModele(
+      nom: 'Sœur Afrika',
+      telephone: '+225 01 42 76 20 17',
+    ),
+  });
+
+  factory ContactsDonModele.fromJson(Map<String, dynamic> json) {
+    final defauts = const ContactsDonModele();
+    final contact = (dynamic v, ContactDonModele defaut) {
+      if (v is! Map) return defaut;
+      final c = ContactDonModele.fromJson(Map<String, dynamic>.from(v));
+      return c.telephone.isEmpty ? defaut : c;
+    };
+    return ContactsDonModele(
+      reine: contact(json['reine'], defauts.reine),
+      afrika: contact(json['afrika'], defauts.afrika),
+    );
+  }
+
+  /// Les deux contacts sous forme de liste (cartes de la page Contribuer).
+  List<ContactDonModele> get tous => [reine, afrika];
+}
+
 /// Live programmé à venir.
 class LiveAVenirModele {
   final String id;
@@ -435,7 +522,6 @@ class LiveAVenirModele {
 class LiveEnCoursModele {
   final String id;
   final String titre;
-  final String nomServiteur;
   final String youtubeUrl;
   final String hlsUrl;
   final DateTime? demarreLe;
@@ -596,6 +682,14 @@ class ContenuState {
   final List<VideoModele> videos;
   final List<VieTransformeeModele> viesTransformees;
   final List<AnnonceMinistereModele> annonces;
+
+  /// ⭐ V2.18.9 — photos de la GALERIE du ministère (web V4.54) : slide
+  /// Hero du site, carrousel d'accueil et écran galerie — même source.
+  final List<PhotoGalerieModele> galerie;
+
+  /// ⭐ V2.18.9 — contacts de don éditables (/admin/parametres) : la page
+  /// Contribuer affiche ces numéros — plus jamais codés en dur.
+  final ContactsDonModele contacts;
   final LiveEnCoursModele? liveEnCours;
   final List<LiveAVenirModele> livesAVenir;
   final int dispersesTotal;
@@ -622,6 +716,8 @@ class ContenuState {
     this.videos = const [],
     this.viesTransformees = const [],
     this.annonces = const [],
+    this.galerie = const [],
+    this.contacts = const ContactsDonModele(),
     this.liveEnCours,
     this.livesAVenir = const [],
     this.dispersesTotal = 0,
@@ -644,6 +740,8 @@ class ContenuState {
     List<VideoModele>? videos,
     List<VieTransformeeModele>? viesTransformees,
     List<AnnonceMinistereModele>? annonces,
+    List<PhotoGalerieModele>? galerie,
+    ContactsDonModele? contacts,
     LiveEnCoursModele? liveEnCours,
     bool effacerLiveEnCours = false,
     List<LiveAVenirModele>? livesAVenir,
@@ -661,6 +759,8 @@ class ContenuState {
         videos: videos ?? this.videos,
         viesTransformees: viesTransformees ?? this.viesTransformees,
         annonces: annonces ?? this.annonces,
+        galerie: galerie ?? this.galerie,
+        contacts: contacts ?? this.contacts,
         liveEnCours:
             effacerLiveEnCours ? null : (liveEnCours ?? this.liveEnCours),
         livesAVenir: livesAVenir ?? this.livesAVenir,

@@ -16,6 +16,8 @@ import '../../state/auth_controller.dart';
 import '../theme/app_theme.dart';
 import '../../ui/screens/accueil_screen.dart';
 import '../../ui/screens/annonces_ministere_screen.dart';
+// ⭐ V2.18.9 — Galerie photos du ministère (web V4.54, défilement 5 s).
+import '../../ui/screens/galerie_screen.dart';
 import '../../ui/screens/annonces_screen.dart';
 import '../../ui/screens/adoration_screen.dart';
 import '../../ui/screens/bible_screen.dart';
@@ -192,6 +194,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: 'annonces',
             builder: (context, state) => const AnnoncesMinistereScreen(),
+          ),
+          // ⭐ V2.18.9 — Galerie photos (web V4.54) : les photos défilent
+          // chaque 5 secondes avec leur texte accompagnant (même source
+          // que la slide Galerie du site — bundle /api/app/sync).
+          GoRoute(
+            path: 'galerie',
+            builder: (context, state) => const GalerieScreen(),
           ),
           GoRoute(
             path: 'rendez-vous',

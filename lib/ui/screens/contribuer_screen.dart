@@ -17,6 +17,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/offline/connectivite.dart';
 import '../../core/theme/app_colors.dart';
 import '../../data/api/api_client.dart';
+import '../../data/models/contenu_models.dart';
 import '../../state/contenu_controller.dart';
 import '../widgets/contenu_widgets.dart';
 
@@ -201,8 +202,9 @@ class _ContribuerScreenState extends ConsumerState<ContribuerScreen> {
                                   'Les paiements sécurisés (Mobile Money et '
                                   'carte bancaire) seront ouverts prochainement. '
                                   'En attendant, votre offrande peut être remise '
-                                  'lors des cultes ou auprès du secrétariat du '
-                                  'Mouvement.',
+                                  'lors des cultes, auprès du secrétariat du '
+                                  'Mouvement ou via les contacts WhatsApp '
+                                  'ci-dessous.',
                                   style: TextStyle(
                                     color: AppColors.encreMoyen,
                                     fontSize: 12.5,
@@ -215,6 +217,14 @@ class _ContribuerScreenState extends ConsumerState<ContribuerScreen> {
                         ],
                       ),
                     ),
+                    const SizedBox(height: 14),
+
+                    // ⭐ V2.18.9 — CONTACTS DE DON ÉDITABLES (web V4.54) :
+                    // Sœur Reine / Sœur Afrika — les numéros viennent du
+                    // back-office (/admin/parametres → SiteSetting via le
+                    // bundle /api/app/sync) : « on suppose qu'on puisse
+                    // changer de numéro après ». Défauts = affiche officielle.
+                    _SectionContactsDon(contacts: contenu.contacts),
                     const SizedBox(height: 18),
                     const Text(
                       '« Que chacun donne comme il l\'a résolu en son cœur, '
@@ -480,6 +490,145 @@ class _CartePasserelle extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// ⭐ V2.18.9 — SECTION « DONATION » de la page Contribuer : les contacts
+/// WhatsApp du secrétariat (Sœur Reine / Sœur Afrika), ÉDITABLES depuis le
+/// back-office du site (web V4.54 — /admin/parametres). Les numéros ne
+/// sont plus codés en dur : ils arrivent du bundle /api/app/sync ; les
+/// défauts de l'affiche officielle servent uniquement de repli.
+class _SectionContactsDon extends StatelessWidget {
+  final ContactsDonModele contacts;
+
+  const _SectionContactsDon({required this.contacts});
+
+  @override
+  Widget build(BuildContext context) {
+    final cartes = contacts.tous
+        .where((c) => c.lienWa != null)
+        .toList(growable: false);
+    if (cartes.isEmpty) return const SizedBox.shrink();
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF3D1A54), Color(0xFF2A0E3D), Color(0xFF1A0826)],
+        ),
+        border: Border.all(color: AppColors.or, width: 1.6),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // ── En-tête : les EXACTS textes de l'affiche « DONATION » ──
+          Row(
+            children: [
+              Icon(Icons.volunteer_activism, size: 18, color: AppColors.or),
+              const SizedBox(width: 8),
+              Text(
+                'DONATION',
+                style: TextStyle(
+                  color: AppColors.orPastel,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 1.2,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Pour tous vos dons et soutiens pour l\'œuvre de Dieu.',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 12.5,
+              fontStyle: FontStyle.italic,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 10),
+
+          // ── Une carte WhatsApp par contact (lien wa.me) ──
+          for (final contact in cartes) ...[
+            InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () async {
+                final lien = Uri.parse(contact.lienWa!);
+                if (await canLaunchUrl(lien)) {
+                  await launchUrl(lien, mode: LaunchMode.externalApplication);
+                }
+              },
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFAF3DC),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.or, width: 1.2),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFF5B7052),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.chat_bubble_outline,
+                        color: Colors.white,
+                        size: 19,
+                      ),
+                    ),
+                    const SizedBox(width: 11),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            contact.telephone,
+                            style: const TextStyle(
+                              color: AppColors.pourpre,
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                          Text(
+                            '${contact.nom} · WhatsApp',
+                            style: const TextStyle(
+                              color: AppColors.orFonce,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.6,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(Icons.open_in_new_rounded,
+                        size: 16, color: AppColors.orFonce),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+          Text(
+            '« Ensemble, soutenons l\'œuvre de Dieu ! »',
+            style: const TextStyle(
+              color: AppColors.orPastel,
+              fontSize: 12,
+              fontStyle: FontStyle.italic,
+            ),
+          ),
+        ],
       ),
     );
   }

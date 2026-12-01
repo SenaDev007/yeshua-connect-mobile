@@ -11,6 +11,8 @@
 /// connexion requise une fois le contenu téléchargé.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -151,6 +153,14 @@ class AccueilScreen extends ConsumerWidget {
           // la page complète des publications. ──
           if (!contenu.jamaisSynchronise && contenu.annonces.isNotEmpty)
             const SliverToBoxAdapter(child: _BandeauPublications()),
+
+          // ── ⭐ V2.18.9 — CARROUSEL « GALERIE » (web V4.54) : les photos
+          // du ministère défilent automatiquement chaque 5 SECONDES avec
+          // leur texte accompagnant (légende paramétrée au back-office) —
+          // même source que la slide Galerie du site (bundle sync). Un
+          // appui ouvre l'écran galerie complet. ──
+          if (!contenu.jamaisSynchronise && contenu.galerie.isNotEmpty)
+            const SliverToBoxAdapter(child: _CarrouselGalerie()),
 
           // ── Contenu principal ──
           SliverPadding(
@@ -1013,6 +1023,240 @@ class _FondTypePublication extends StatelessWidget {
           estActualite ? Icons.newspaper_outlined : Icons.campaign_outlined,
           size: 36,
           color: Colors.white.withValues(alpha: 0.85),
+        ),
+      ),
+    );
+  }
+}
+
+/// ⭐ V2.18.9 — CARROUSEL « GALERIE » de l'accueil (web V4.54) : les
+/// photos du ministère défilent automatiquement chaque 5 SECONDES avec
+/// leur TEXTE ACCOMPAGNANT (légende paramétrée au back-office
+/// /admin/galerie) — la même expérience que la slide Galerie du Hero du
+/// site. Source unique : bundle /api/app/sync (miroir SQLite).
+class _CarrouselGalerie extends ConsumerStatefulWidget {
+  const _CarrouselGalerie();
+
+  @override
+  ConsumerState<_CarrouselGalerie> createState() => _CarrouselGalerieState();
+}
+
+class _CarrouselGalerieState extends ConsumerState<_CarrouselGalerie> {
+  final PageController _controleur = PageController();
+  Timer? _minuteur;
+
+  @override
+  void initState() {
+    super.initState();
+    // Défilement automatique : UNE PHOTO toutes les 5 SECONDES
+    // (directive du pasteur) — boucle infinie, plus de pause possible
+    // en balayant (le Timer reprend à la page courante).
+    _minuteur = Timer.periodic(const Duration(seconds: 5), (_) {
+      final photos = ref.read(contenuProvider).galerie;
+      if (photos.length < 2 || !mounted) return;
+      final courant = _controleur.hasClients
+          ? (_controleur.page?.round() ?? 0)
+          : 0;
+      final suivant = (courant + 1) % photos.length;
+      _controleur.animateToPage(
+        suivant,
+        duration: const Duration(milliseconds: 650),
+        curve: Curves.easeInOut,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _minuteur?.cancel();
+    _controleur.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final photos = ref.watch(contenuProvider).galerie;
+    if (photos.isEmpty) return const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // En-tête « Galerie » + bouton « Tout voir » (même style que le
+        // bandeau des publications).
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 18, 16, 2),
+          child: Row(
+            children: [
+              const Icon(Icons.photo_library_outlined,
+                  size: 18, color: AppColors.or),
+              const SizedBox(width: 8),
+              const Text(
+                'Galerie',
+                style: TextStyle(
+                  color: AppColors.encre,
+                  fontSize: 16.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const Spacer(),
+              TextButton(
+                onPressed: () => context.push('/app/galerie'),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  minimumSize: const Size(0, 32),
+                ),
+                child: const Text(
+                  'Tout voir',
+                  style: TextStyle(
+                    color: AppColors.or,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        SizedBox(
+          height: 252,
+          child: PageView.builder(
+            controller: _controleur,
+            itemCount: photos.length,
+            itemBuilder: (context, i) {
+              final photo = photos[i];
+              return GestureDetector(
+                onTap: () => context.push('/app/galerie'),
+                child: Container(
+                  margin: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: AppColors.or.withValues(alpha: 0.45),
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.or.withValues(alpha: 0.14),
+                        blurRadius: 14,
+                        offset: const Offset(0, 5),
+                      ),
+                    ],
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(13),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        // ── La photo (plein cadre) ──
+                        photo.imageUrl.isNotEmpty
+                            ? Image.network(
+                                photo.imageUrl,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) =>
+                                    _FondGalerieVide(),
+                              )
+                            : _FondGalerieVide(),
+
+                        // ── Dégradé de lecture + TEXTES accompagnant ──
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          child: Container(
+                            padding: const EdgeInsets.fromLTRB(14, 34, 14, 12),
+                            decoration: const BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  Colors.transparent,
+                                  Color(0xB31E0F2B),
+                                  Color(0xE61E0F2B),
+                                ],
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.photo_library_outlined,
+                                      size: 13,
+                                      color: AppColors.or,
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      'GALERIE  ·  ${i + 1} / ${photos.length}',
+                                      style: const TextStyle(
+                                        color: AppColors.orPastel,
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 0.8,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                if (photo.titre.isNotEmpty) ...[
+                                  const SizedBox(height: 5),
+                                  Text(
+                                    photo.titre,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ],
+                                if (photo.legende.isNotEmpty) ...[
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    photo.legende,
+                                    maxLines: 3,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12,
+                                      fontStyle: FontStyle.italic,
+                                      height: 1.3,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Fond décoratif d'une photo de galerie indisponible (hors-ligne).
+class _FondGalerieVide extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: AppColors.nuitRoyale,
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
+      child: const Center(
+        child: Icon(
+          Icons.photo_outlined,
+          size: 40,
+          color: Color(0x85FFFFFF),
         ),
       ),
     );

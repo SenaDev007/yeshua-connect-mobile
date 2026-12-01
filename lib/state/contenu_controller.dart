@@ -90,6 +90,9 @@ class ContenuController extends StateNotifier<ContenuState> {
       final videosJson = await _db.lireContenu('videos');
       final viesJson = await _db.lireContenu('viesTransformees');
       final annoncesJson = await _db.lireContenu('annonces');
+      // ⭐ V2.18.9 — galerie photos + contacts de don (web V4.54).
+      final galerieJson = await _db.lireContenu('galerie');
+      final contactsJson = await _db.lireContenu('contacts');
       final livesJson = await _db.lireContenu('lives');
       final dispersesJson = await _db.lireContenu('disperses');
       final maj = await _db.dateMajContenu('serviteurs');
@@ -131,6 +134,11 @@ class ContenuController extends StateNotifier<ContenuState> {
           viesJson, (j) => VieTransformeeModele.fromJson(j)),
         annonces: _liste<AnnonceMinistereModele>(
           annoncesJson, (j) => AnnonceMinistereModele.fromJson(j)),
+        galerie: _liste<PhotoGalerieModele>(
+          galerieJson, (j) => PhotoGalerieModele.fromJson(j)),
+        contacts: contactsJson is Map<String, dynamic>
+            ? ContactsDonModele.fromJson(contactsJson)
+            : const ContactsDonModele(),
         liveEnCours: livesMap['enCours'] is Map<String, dynamic>
             ? LiveEnCoursModele.fromJson(
                 livesMap['enCours'] as Map<String, dynamic>)
@@ -188,6 +196,10 @@ class ContenuController extends StateNotifier<ContenuState> {
       await _db.ecrireContenu('videos', data['videos'] ?? []);
       await _db.ecrireContenu('viesTransformees', data['viesTransformees'] ?? []);
       await _db.ecrireContenu('annonces', data['annonces'] ?? []);
+      // ⭐ V2.18.9 — galerie photos + contacts de don (web V4.54) : les
+      // deux clés suivent la resync automatique (hash /api/app/content).
+      await _db.ecrireContenu('galerie', data['galerie'] ?? []);
+      await _db.ecrireContenu('contacts', data['contacts'] ?? {});
       await _db.ecrireContenu('lives', data['lives'] ?? {});
       await _db.ecrireContenu('disperses', data['disperses'] ?? {});
       await _db.ecrireMeta(
