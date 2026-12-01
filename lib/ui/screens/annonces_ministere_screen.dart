@@ -71,7 +71,7 @@ class _AnnoncesMinistereScreenState
     final publications = contenu.annonces.where((p) {
       if (_onglet == 'tout') return true;
       return p.type == _onglet;
-    }).toList()..sort(_AnnoncesMinistereScreen._tri);
+    }).toList()..sort(_tri);
 
     return _PageAnnonces(
       onglet: _onglet,

@@ -522,6 +522,7 @@ class LiveAVenirModele {
 class LiveEnCoursModele {
   final String id;
   final String titre;
+  final String nomServiteur;
   final String youtubeUrl;
   final String hlsUrl;
   final DateTime? demarreLe;
