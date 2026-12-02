@@ -219,7 +219,9 @@ class PushService {
           playSound: true,
           enableVibration: true,
         );
-        await const FlutterLocalNotificationsPlugin()
+        // flutter_local_notifications 17.x : le constructeur n'est PAS
+        // const — instanciation directe (correctif compilation release).
+        await FlutterLocalNotificationsPlugin()
             .resolvePlatformSpecificImplementation<
                 AndroidFlutterLocalNotificationsPlugin>()
             ?.createNotificationChannel(canalAnnonces);
