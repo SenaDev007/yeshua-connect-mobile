@@ -12,6 +12,11 @@
 /// HORS-LIGNE : publications depuis la base SQLite locale — mises en avant
 /// puis urgences en tête, date décroissante. Seule la VIDÉO exige le réseau
 /// (LecteurVideoScreen, exigence explicite du pasteur).
+///
+/// ⭐ V2.19.1 — LECTEUR VIDÉO VISIBLE (miroir web V4.63) : la miniature du
+/// lecteur (poster + bouton de lecture) s'affiche directement dans la
+/// carte — on voit d'emblée qu'une vidéo accompagne la publication, sans
+/// bouton « Regarder la vidéo ».
 library;
 
 import 'package:flutter/material.dart';
@@ -104,6 +109,8 @@ class _AnnoncesMinistereScreenState
 /// ⭐ V2.18.8 — carte d'une publication : couverture, badges (type,
 /// catégorie, À LA UNE, VIDÉO), chapeau, contenu markdown, auteur —
 /// et lecture directe de la vidéo dans l'app (LecteurVideoScreen).
+/// ⭐ V2.19.1 — avec vidéo, le lecteur VISIBLE (miniature + bouton de
+/// lecture) remplace la simple image de couverture en tête de carte.
 class _CartePublication extends StatelessWidget {
   final AnnonceMinistereModele publication;
 
@@ -124,8 +131,14 @@ class _CartePublication extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // ── Image de couverture (stockage GitHub) ──
-          if (publication.imageUrl.isNotEmpty)
+          // ── ⭐ V2.19.1 — TÊTE DE CARTE ──
+          // Avec vidéo : le lecteur VISIBLE (poster = couverture) remplace
+          // la simple image — la vidéo se voit d'emblée, sans cliquer.
+          // Sans vidéo : image de couverture comme avant.
+          if (publication.videoUrl.isNotEmpty) ...[
+            _MiniatureVideo(publication: publication),
+            const SizedBox(height: 10),
+          ] else if (publication.imageUrl.isNotEmpty) ...[
             ClipRRect(
               borderRadius: BorderRadius.circular(10),
               child: Image.network(
@@ -136,7 +149,8 @@ class _CartePublication extends StatelessWidget {
                 errorBuilder: (_, __, ___) => const SizedBox.shrink(),
               ),
             ),
-          if (publication.imageUrl.isNotEmpty) const SizedBox(height: 10),
+            const SizedBox(height: 10),
+          ],
 
           // ── Badges : type · catégorie · à la une · vidéo ──
           Row(
@@ -198,12 +212,6 @@ class _CartePublication extends StatelessWidget {
           // italique, titres, listes — plus d'astérisques visibles).
           TexteMarkdown(publication.contenu, tailleCorps: 13.5),
 
-          // ── Vidéo : lecture intégrée (connexion requise) ──
-          if (publication.videoUrl.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            _BoutonVideo(publication: publication),
-          ],
-
           // ── Auteur affiché (style média) ──
           if (publication.auteur.isNotEmpty)
             Padding(
@@ -261,23 +269,24 @@ class _Badge extends StatelessWidget {
   }
 }
 
-/// Bouton « Regarder la vidéo » — ouvre le lecteur intégré du ministère.
-class _BoutonVideo extends StatelessWidget {
+/// ⭐ V2.19.1 — LECTEUR VIDÉO VISIBLE dans la carte (miroir web V4.63) :
+/// miniature 16:9 (poster = image de couverture, sinon dégradé) avec
+/// commande de lecture et bandeau « Vidéo de cette publication ». La vidéo
+/// se voit d'emblée — plus de bouton « Regarder la vidéo ». Un appui ouvre
+/// le lecteur intégré du ministère (LecteurVideoScreen) : la lecture
+/// reste dans l'app, connexion requise (exigence du pasteur).
+class _MiniatureVideo extends StatelessWidget {
   final AnnonceMinistereModele publication;
 
-  const _BoutonVideo({required this.publication});
+  const _MiniatureVideo({required this.publication});
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: double.infinity,
-      child: FilledButton.icon(
-        style: FilledButton.styleFrom(
-          backgroundColor: AppColors.violetRoyal,
-          foregroundColor: Colors.white,
-          padding: const EdgeInsets.symmetric(vertical: 11),
-        ),
-        onPressed: () {
+    final aPoster = publication.imageUrl.isNotEmpty;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: GestureDetector(
+        onTap: () {
           Navigator.of(context).push(
             MaterialPageRoute<void>(
               builder: (_) => LecteurVideoScreen(
@@ -287,11 +296,93 @@ class _BoutonVideo extends StatelessWidget {
             ),
           );
         },
-        icon: const Icon(Icons.play_circle_fill_rounded, size: 20),
-        label: const Text(
-          'Regarder la vidéo de cette publication',
-          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+        child: AspectRatio(
+          aspectRatio: 16 / 9,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // Poster : image de couverture, sinon dégradé du ministère.
+              if (aPoster)
+                Image.network(
+                  publication.imageUrl,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => const _FondVideo(),
+                )
+              else
+                const _FondVideo(),
+              // Voile léger pour faire ressortir la commande de lecture.
+              ColoredBox(color: Colors.black.withValues(alpha: 0.22)),
+              // Commande de lecture centrale.
+              const Center(
+                child: Icon(
+                  Icons.play_circle_fill_rounded,
+                  size: 56,
+                  color: Colors.white70,
+                ),
+              ),
+              // Bandeau bas : la vidéo est annoncée, lecture à l'appui.
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: Container(
+                  color: Colors.black.withValues(alpha: 0.55),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.videocam_outlined,
+                        size: 14,
+                        color: AppColors.or,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'Vidéo de cette publication — touchez pour lire',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
+      ),
+    );
+  }
+}
+
+/// Fond de repli du lecteur (aucune couverture ou image indisponible) :
+/// dégradé violet du ministère.
+class _FondVideo extends StatelessWidget {
+  const _FondVideo();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [AppColors.violetRoyal, Colors.black],
+        ),
+      ),
+      alignment: Alignment.center,
+      child: const Icon(
+        Icons.videocam_outlined,
+        size: 34,
+        color: Colors.white24,
       ),
     );
   }
