@@ -33,6 +33,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../core/config/app_config.dart';
 import '../../core/theme/app_colors.dart';
 import '../../data/models/book_model.dart';
 import '../../data/repositories/bibliotheque_repository.dart';
@@ -1054,7 +1055,8 @@ class _LecteurLivreScreen extends StatelessWidget {
         ],
       ),
       body: book.fileUrl != null
-          ? _PdfViewer(url: book.fileUrl!, title: book.title)
+          ? _PdfViewer(
+              bookId: book.id, url: book.fileUrl!, title: book.title)
           : Center(
               child: Padding(
                 padding: const EdgeInsets.all(32),
@@ -1090,8 +1092,16 @@ class _LecteurLivreScreen extends StatelessWidget {
   // iOS / repli : téléchargement local (Dio, progression) puis panneau
   // de partage système (« Enregistrer sur l'appareil », Files, Drive…).
   Future<void> _telecharger(BuildContext context) async {
-    final url = book.fileUrl;
-    if (url == null || url.isEmpty) return;
+    if (book.fileUrl == null || book.fileUrl!.isEmpty) return;
+
+    // ⭐ V2.19.2 — téléchargement via le PROXY du site
+    // /api/books/<id>/file?dl=1 : le serveur incrémente le compteur de
+    // téléchargements (les statistiques web et mobile affichent enfin les
+    // vrais nombres — avant, rien ne les incrémentait) et sert le PDF
+    // proprement. Le nom local reste « Titre_du_livre.pdf »
+    // (nomFichierPdfPropre) — fini les noms techniques pdf-1796….pdf.
+    final url =
+        '${AppConfig.apiBaseUrl}/api/books/${book.id}/file?dl=1';
 
     final nomPropre = nomFichierPdfPropre(book.title);
 
@@ -1237,10 +1247,15 @@ class _LecteurLivreScreen extends StatelessWidget {
 // ouverture immédiate, même HORS LIGNE.
 
 class _PdfViewer extends StatefulWidget {
+  final String bookId;
   final String url;
   final String title;
 
-  const _PdfViewer({required this.url, required this.title});
+  const _PdfViewer({
+    required this.bookId,
+    required this.url,
+    required this.title,
+  });
 
   @override
   State<_PdfViewer> createState() => _PdfViewerState();
@@ -1272,15 +1287,24 @@ class _PdfViewerState extends State<_PdfViewer> {
         setState(() => _cheminLocal = chemin);
         return;
       }
-      await Dio().download(
-        widget.url,
-        chemin,
-        onReceiveProgress: (recus, total) {
-          if (total > 0 && mounted) {
-            setState(() => _avancement = recus / total);
-          }
-        },
-      );
+      // ⭐ V2.19.2 — première ouverture = VRAI téléchargement du fichier
+      // sur l'appareil → compte comme un téléchargement dans les
+      // statistiques (route proxy ?dl=1 du site). Réouverture depuis le
+      // cache (ci-dessus) ne re-compte pas. Repli sur l'URL brute si le
+      // proxy est momentanément indisponible.
+      try {
+        await Dio().download(
+          '${AppConfig.apiBaseUrl}/api/books/${widget.bookId}/file?dl=1',
+          chemin,
+          onReceiveProgress: (recus, total) {
+            if (total > 0 && mounted) {
+              setState(() => _avancement = recus / total);
+            }
+          },
+        );
+      } catch (_) {
+        await Dio().download(widget.url, chemin);
+      }
       if (!mounted) return;
       setState(() => _cheminLocal = chemin);
     } catch (_) {
