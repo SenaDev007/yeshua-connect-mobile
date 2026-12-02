@@ -71,7 +71,9 @@ class _VisionneusePhotoState extends State<VisionneusePhoto>
     _detailsDoubleTap = details;
   }
 
-  void _apresDoubleTap(TapUpDetails details) {
+  // `onDoubleTap` attend `void Function()` — la position du zoom vient de
+  // `_detailsDoubleTap`, capturée au `onDoubleTapDown` (ligne 70).
+  void _apresDoubleTap() {
     final d = _detailsDoubleTap;
     _detailsDoubleTap = null;
     if (d == null) return;
