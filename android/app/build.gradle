@@ -36,7 +36,14 @@ android {
     // invoqué avant le filtrage, donc seul un outillage sain le résout).
     ndkVersion = flutter.ndkVersion
 
+    // ⭐ V2.19.1 — DESUGARING (exigence flutter_local_notifications 17+) :
+    // le plugin utilise les API java.time / java.util des Java 8+ et exige
+    // que le module app active le « core library desugaring ». Sans lui,
+    // checkReleaseAarMetadata échoue avec : « Dependency
+    // ':flutter_local_notifications' requires core library desugaring to
+    // be enabled for :app ».
     compileOptions {
+        coreLibraryDesugaringEnabled true
         sourceCompatibility JavaVersion.VERSION_11
         targetCompatibility JavaVersion.VERSION_11
     }
@@ -162,4 +169,12 @@ android {
 
 flutter {
     source '../..'
+}
+
+// ⭐ V2.19.1 — Librairie de desugaring Google : indispensable pour que le
+// drapeau coreLibraryDesugaringEnabled ci-dessus fonctionne. La version
+// 2.1.5 est la version stable recommandée par flutter_local_notifications,
+// compatible avec AGP 8.x et Java 11 (minSdk 24 — multidex natif inclus).
+dependencies {
+    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.5"
 }
