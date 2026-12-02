@@ -25,6 +25,7 @@ import '../../state/contenu_controller.dart';
 import '../widgets/avatar_widget.dart';
 import '../widgets/contenu_widgets.dart';
 import '../widgets/ornements.dart';
+import '../widgets/visionneuse_photo.dart';
 import 'menu_tiroir.dart';
 
 class AccueilScreen extends ConsumerWidget {
@@ -1132,7 +1133,14 @@ class _CarrouselGalerieState extends ConsumerState<_CarrouselGalerie> {
             itemBuilder: (context, i) {
               final photo = photos[i];
               return GestureDetector(
-                onTap: () => context.push('/app/galerie'),
+                // ⭐ V2.20.0 — appui sur la photo → VISIONNEUSE plein écran
+                // (image entière, orientation d'origine, zoom pincement).
+                onTap: () => ouvrirVisionneusePhoto(
+                  context,
+                  url: resoudreUrl(photo.imageUrl),
+                  titre: photo.titre,
+                  legende: photo.legende,
+                ),
                 child: Container(
                   margin: const EdgeInsets.fromLTRB(16, 8, 16, 6),
                   decoration: BoxDecoration(
@@ -1153,15 +1161,29 @@ class _CarrouselGalerieState extends ConsumerState<_CarrouselGalerie> {
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
-                        // ── La photo (plein cadre) ──
-                        photo.imageUrl.isNotEmpty
-                            ? Image.network(
-                                photo.imageUrl,
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) =>
-                                    _FondGalerieVide(),
-                              )
-                            : _FondGalerieVide(),
+                        // ── ⭐ V2.20.0 — La photo ENTIÈRE dans SON
+                        //    orientation d'origine (BoxFit.contain — fini
+                        //    le recadrage des images paysage) + zoomable
+                        //    par pincement directement dans la slide. ──
+                        Container(
+                          color: AppColors.nuit,
+                          alignment: Alignment.center,
+                          child: photo.imageUrl.isNotEmpty
+                              ? InteractiveViewer(
+                                  panEnabled: true,
+                                  scaleEnabled: true,
+                                  minScale: 1.0,
+                                  maxScale: 5.0,
+                                  boundaryMargin: const EdgeInsets.all(24),
+                                  child: Image.network(
+                                    resoudreUrl(photo.imageUrl),
+                                    fit: BoxFit.contain,
+                                    errorBuilder: (_, __, ___) =>
+                                        _FondGalerieVide(),
+                                  ),
+                                )
+                              : _FondGalerieVide(),
+                        ),
 
                         // ── Dégradé de lecture + TEXTES accompagnant ──
                         Positioned(
@@ -1356,7 +1378,15 @@ class _CarrouselCommunauteState extends ConsumerState<_CarrouselCommunaute> {
             itemCount: photos.length,
             itemBuilder: (context, i) {
               final photo = photos[i];
-              return Container(
+              return GestureDetector(
+                // ⭐ V2.20.0 — appui sur la photo → VISIONNEUSE plein écran
+                // (image entière, orientation d'origine, zoom pincement).
+                onTap: () => ouvrirVisionneusePhoto(
+                  context,
+                  url: resoudreUrl(photo.imageUrl),
+                  titre: photo.libelle,
+                ),
+                child: Container(
                 margin: const EdgeInsets.fromLTRB(16, 8, 16, 6),
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(14),
@@ -1376,14 +1406,28 @@ class _CarrouselCommunauteState extends ConsumerState<_CarrouselCommunaute> {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      // ── La photo (plein cadre) ──
-                      photo.imageUrl.isNotEmpty
-                          ? Image.network(
-                              photo.imageUrl,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) => _FondGalerieVide(),
-                            )
-                          : _FondGalerieVide(),
+                      // ── ⭐ V2.20.0 — La photo ENTIÈRE dans SON orientation
+                      //    d'origine (BoxFit.contain) + zoomable par
+                      //    pincement directement dans la slide. ──
+                      Container(
+                        color: AppColors.nuit,
+                        alignment: Alignment.center,
+                        child: photo.imageUrl.isNotEmpty
+                            ? InteractiveViewer(
+                                panEnabled: true,
+                                scaleEnabled: true,
+                                minScale: 1.0,
+                                maxScale: 5.0,
+                                boundaryMargin: const EdgeInsets.all(24),
+                                child: Image.network(
+                                  resoudreUrl(photo.imageUrl),
+                                  fit: BoxFit.contain,
+                                  errorBuilder: (_, __, ___) =>
+                                      _FondGalerieVide(),
+                                ),
+                              )
+                            : _FondGalerieVide(),
+                      ),
 
                       // ── Dégradé + LIBELLÉ (titre de la photo) ──
                       Positioned(
@@ -1445,6 +1489,7 @@ class _CarrouselCommunauteState extends ConsumerState<_CarrouselCommunaute> {
                       ),
                     ],
                   ),
+                ),
                 ),
               );
             },

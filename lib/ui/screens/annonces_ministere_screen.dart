@@ -21,6 +21,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:video_player/video_player.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
@@ -78,30 +79,64 @@ class _AnnoncesMinistereScreenState
       return p.type == _onglet;
     }).toList()..sort(_tri);
 
+    // ⭐ V2.20.0 — HERO INFORMATIF (retour utilisateur : « le hero n'a
+    // qu'une couleur de fond, aucune information »). Le bundle ne
+    // contient pas encore de ligne hero « annonces » en back-office →
+    // replis rédigés ici ; dès que le hero est paramétré côté site, SES
+    // textes s'affichent.
+    final heroBrut = contenu.hero('annonces');
+    final heroEffectif = HeroConfigModele(
+      page: 'annonces',
+      kicker: heroBrut.kicker.isNotEmpty
+          ? heroBrut.kicker
+          : 'La voix officielle du ministère',
+      titre: heroBrut.titre.isNotEmpty ? heroBrut.titre : 'Annonces',
+      accentTitre: heroBrut.accentTitre.isNotEmpty
+          ? heroBrut.accentTitre
+          : '& Actualités',
+      sousTitre: heroBrut.sousTitre.isNotEmpty
+          ? heroBrut.sousTitre
+          : 'Communiqués du secrétariat, événements et actualités du '
+              'Mouvement Christ Libère.',
+      imageDeFond: heroBrut.imageDeFond,
+    );
+
+    // ⭐ V2.20.0 — le hero DÉFILE avec la liste (fini la bande fixe sous
+    // laquelle les publications passaient au scroll) : il est le PREMIER
+    // élément du ListView, puis chaque publication.
     return _PageAnnonces(
       onglet: _onglet,
       onChangerOnglet: (v) => setState(() => _onglet = v),
-      enfant: Column(
-        children: [
-          HeroEnTete(hero: contenu.hero('annonces'), hauteur: 150),
-          Expanded(
-            child: publications.isEmpty
-                ? const EtatSectionVide(
+      enfant: publications.isEmpty
+          ? ListView(
+              children: [
+                HeroEnTete(hero: heroEffectif, hauteur: 150),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 30),
+                  child: EtatSectionVide(
                     message:
                         'Aucune publication dans cet onglet pour l\'instant — '
                         'les annonces et actualités du secrétariat '
                         'apparaîtront ici dès leur publication.',
-                  )
-                : ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 30),
-                    itemCount: publications.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 10),
-                    itemBuilder: (context, i) =>
-                        _CartePublication(publication: publications[i]),
                   ),
-          ),
-        ],
-      ),
+                ),
+              ],
+            )
+          : ListView.separated(
+              padding: const EdgeInsets.fromLTRB(0, 0, 0, 30),
+              itemCount: publications.length + 1,
+              separatorBuilder: (_, __) => const SizedBox(height: 10),
+              itemBuilder: (context, i) {
+                if (i == 0) {
+                  return HeroEnTete(hero: heroEffectif, hauteur: 150);
+                }
+                final publication = publications[i - 1];
+                return Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: _CartePublication(publication: publication),
+                );
+              },
+            ),
     );
   }
 }
@@ -270,19 +305,82 @@ class _Badge extends StatelessWidget {
 }
 
 /// ⭐ V2.19.1 — LECTEUR VIDÉO VISIBLE dans la carte (miroir web V4.63) :
-/// miniature 16:9 (poster = image de couverture, sinon dégradé) avec
-/// commande de lecture et bandeau « Vidéo de cette publication ». La vidéo
-/// se voit d'emblée — plus de bouton « Regarder la vidéo ». Un appui ouvre
-/// le lecteur intégré du ministère (LecteurVideoScreen) : la lecture
-/// reste dans l'app, connexion requise (exigence du pasteur).
-class _MiniatureVideo extends StatelessWidget {
+/// miniature 16:9 avec commande de lecture et bandeau « Vidéo de cette
+/// publication ». La vidéo se voit d'emblée — plus de bouton « Regarder la
+/// vidéo ». Un appui ouvre le lecteur intégré du ministère
+/// (LecteurVideoScreen) : la lecture reste dans l'app, connexion requise
+/// (exigence du pasteur).
+///
+/// ⭐ V2.20.0 — VRAIE MINIATURE (retour utilisateur : « on ne voit pas la
+/// miniature réelle des vidéos, juste des dégradés violets/noirs »). La
+/// première image de la vidéo elle-même est extraite avec video_player
+/// (contrôleur initialisé EN PAUSE à 0 — la frame s'affiche) : la miniature
+/// est celle de la vidéo, TELLE QUE la vidéo est. L'image de couverture
+/// sert de vignette pendant le chargement ; le dégradé du ministère reste
+/// le repli si la vidéo est indisponible. (Miroir web : le navigateur rend
+/// lui-même la première frame de `<video preload="metadata">`.)
+class _MiniatureVideo extends StatefulWidget {
   final AnnonceMinistereModele publication;
 
   const _MiniatureVideo({required this.publication});
 
   @override
+  State<_MiniatureVideo> createState() => _MiniatureVideoState();
+}
+
+class _MiniatureVideoState extends State<_MiniatureVideo> {
+  VideoPlayerController? _controleur;
+  bool _prete = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _preparer();
+  }
+
+  /// Initialise le contrôleur vidéo EN PAUSE : seule la première frame est
+  /// rendue comme miniature (aucun son, aucune lecture).
+  Future<void> _preparer() async {
+    final url = widget.publication.videoUrl;
+    if (url.isEmpty) return;
+    final ctl = VideoPlayerController.networkUrl(Uri.parse(url));
+    _controleur = ctl;
+    try {
+      await ctl.initialize();
+      // « !identical » = l'écran a été détruit pendant l'attente (dispose()
+      // a déjà libéré le contrôleur) → ne pas double-disposer.
+      final toujoursMien = identical(_controleur, ctl);
+      if (!mounted || !toujoursMien) {
+        if (toujoursMien) await ctl.dispose();
+        return;
+      }
+      await ctl.seekTo(Duration.zero);
+      await ctl.pause();
+      if (mounted) setState(() => _prete = true);
+    } catch (_) {
+      // Vidéo indisponible (hors-ligne, URL morte…) → repli visuel.
+      if (!identical(_controleur, ctl)) return;
+      _controleur = null;
+      try {
+        await ctl.dispose();
+      } catch (_) {}
+    }
+  }
+
+  @override
+  void dispose() {
+    _controleur?.dispose();
+    _controleur = null;
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final aPoster = publication.imageUrl.isNotEmpty;
+    final aPoster = widget.publication.imageUrl.isNotEmpty;
+    // Frame exploitable seulement si la vidéo a des dimensions (une vidéo
+    // sans flux vidéo — audio seul — n'en a pas → repli poster/dégradé).
+    final taille = _controleur?.value.size ?? Size.zero;
+    final frameOk = _prete && _controleur != null && taille.width > 0;
     return ClipRRect(
       borderRadius: BorderRadius.circular(10),
       child: GestureDetector(
@@ -290,8 +388,8 @@ class _MiniatureVideo extends StatelessWidget {
           Navigator.of(context).push(
             MaterialPageRoute<void>(
               builder: (_) => LecteurVideoScreen(
-                url: publication.videoUrl,
-                titre: publication.titre,
+                url: widget.publication.videoUrl,
+                titre: widget.publication.titre,
               ),
             ),
           );
@@ -301,10 +399,23 @@ class _MiniatureVideo extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              // Poster : image de couverture, sinon dégradé du ministère.
-              if (aPoster)
+              // ⭐ V2.20.0 — ① la VRAIE première frame de la vidéo une fois
+              // le contrôleur prêt (BoxFit.contain → l'image de la vidéo
+              // est montrée entière, exactement « telle que la vidéo est »).
+              if (frameOk)
+                FittedBox(
+                  fit: BoxFit.contain,
+                  child: SizedBox(
+                    width: taille.width,
+                    height: taille.height,
+                    child: VideoPlayer(_controleur!),
+                  ),
+                )
+              // ② pendant le chargement ou si la vidéo est indisponible :
+              // image de couverture si définie, sinon dégradé du ministère.
+              else if (aPoster)
                 Image.network(
-                  publication.imageUrl,
+                  widget.publication.imageUrl,
                   fit: BoxFit.cover,
                   errorBuilder: (_, __, ___) => const _FondVideo(),
                 )

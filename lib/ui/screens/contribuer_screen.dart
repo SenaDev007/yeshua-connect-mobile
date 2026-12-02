@@ -22,6 +22,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../widgets/icone_whatsapp.dart';
+import '../widgets/contenu_widgets.dart' show resoudreUrl;
 import '../../state/contenu_controller.dart';
 
 class ContribuerScreen extends ConsumerWidget {
@@ -106,9 +107,14 @@ class ContribuerScreen extends ConsumerWidget {
               padding: const EdgeInsets.all(10),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(12),
+                // ⭐ V2.20.0 — URL RÉSOLUE (retour utilisateur : « l'image
+                // sur la page contribuer ne s'affiche pas ») : le réglage
+                // back-office renvoie un chemin RELATIF (ex.
+                // /affiche-donation.jpg) qui marche sur le site mais pas
+                // dans l'app — resoudreUrl le reconstruit sur l'API de base.
                 child: contenu.afficheDonation.isNotEmpty
                     ? Image.network(
-                        contenu.afficheDonation,
+                        resoudreUrl(contenu.afficheDonation),
                         fit: BoxFit.contain,
                         errorBuilder: (_, __, ___) =>
                             const _AfficheIndisponible(),

@@ -65,6 +65,28 @@ android {
         resourceConfigurations += ["fr"]
     }
 
+    // ⭐ V2.20.0 — SPLITS ABI PAR DÉFAUT (retour utilisateur : « l'ancienne
+    // version faisait ~50 Mo, la dernière 200 et quelques Mo — pourquoi ? »).
+    // CAUSE : le dernier APK a été généré par `flutter build apk --release`
+    // SANS `--split-per-abi` → APK UNIVERSEL embarquant les bibliothèques
+    // natives (LiveKit/WebRTC, Agora, Firebase…) des 4 architectures
+    // (armeabi-v7a + arm64-v8a + x86 + x86_64), soit ~4× le poids normal.
+    // Ce bloc AGP force les APK SÉPARÉS par architecture pour TOUT build
+    // `flutter build apk --release` (plus besoin de se souvenir du flag) :
+    //   · app-arm64-v8a-release.apk   (~50 Mo — téléphones actuels)
+    //   · app-armeabi-v7a-release.apk (~45 Mo — anciens téléphones)
+    //   · app-x86_64-release.apk      (émulateurs)
+    // AUCUN APK universel n'est produit (universalApk false) — celui qui
+    // diffuse l'app prend le fichier de l'architecture cible.
+    splits {
+        abi {
+            enable true
+            reset()
+            include 'armeabi-v7a', 'arm64-v8a', 'x86_64'
+            universalApk false
+        }
+    }
+
     // ⭐ V2.9 — Signature release depuis key.properties (Play Store).
     signingConfigs {
         release {

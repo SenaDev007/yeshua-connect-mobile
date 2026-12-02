@@ -31,13 +31,79 @@ import '../theme/app_colors.dart';
 //  1. NORMALISATEUR (anti-astérisques visibles) — miroir web V4.13
 // ═══════════════════════════════════════════════════════════════════
 
+/// ⭐ V2.20.0 — CONVERSION HTML → texte/markdown (retour utilisateur :
+/// « l'affichage des textes en gras et autres affiche des balises,
+/// balise b, balise br »). Le contenu rédigé avec certains éditeurs
+/// riches du back-office arrive avec du HTML inline (<b>, <br>, <p>…) ;
+/// le moteur markdown ne le connaissait pas → les balises s'affichaient
+/// telles quelles. Conversion AVANT le reste de la normalisation :
+///   · <br> (toutes variantes)       → retour à la ligne ;
+///   · <b>/<strong>                  → **gras** ; <i>/<em> → *italique* ;
+///   · <p>/<div>/<h1-6>/<ul>/<li>…   → retour à la ligne ;
+///   · <a href="…">texte</a>         → « texte (URL) » ;
+///   · toute autre balise            → retirée ;
+///   · entités &nbsp; &amp; &lt; …   → caractères réels.
+/// (Le « < » mathématique n'est JAMAIS touché : les regex exigent une
+/// lettre juste après le chevron.)
+String _htmlVersTexte(String texte) {
+  if (!texte.contains('<') && !texte.contains('&')) return texte;
+  var out = texte;
+
+  // <br> → retour à la ligne (couvre <br>, <br/>, <br />).
+  out = out.replaceAllMapped(
+    RegExp(r'<br\s*/?>', caseSensitive: false),
+    (_) => '\n',
+  );
+
+  // Balises de BLOC → retours à la ligne (le parseur de blocs recompacte).
+  out = out.replaceAllMapped(
+    RegExp(
+        r'</?(p|div|h[1-6]|ul|ol|li|blockquote|section|article|span)\b[^>]*>',
+        caseSensitive: false),
+    (_) => '\n',
+  );
+
+  // Lien → « texte (URL) ».
+  out = out.replaceAllMapped(
+    RegExp(r'''<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>(.*?)</a>''',
+        caseSensitive: false, dotAll: true),
+    (m) => '${m[2]} (${m[1]})',
+  );
+
+  // Gras / italique / souligné → marqueurs markdown.
+  out = out.replaceAllMapped(
+    RegExp(r'</?(b|strong)\b[^>]*>', caseSensitive: false),
+    (_) => '**',
+  );
+  out = out.replaceAllMapped(
+    RegExp(r'</?(i|em|u)\b[^>]*>', caseSensitive: false),
+    (_) => '*',
+  );
+
+  // Toute balise restante → retirée.
+  out = out.replaceAll(RegExp(r'</?[a-zA-Z][^>]*>'), '');
+
+  // Entités HTML courantes.
+  out = out
+      .replaceAll('&nbsp;', ' ')
+      .replaceAll('&amp;', '&')
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&apos;', "'")
+      .replaceAll('&#39;', "'");
+
+  return out;
+}
+
 /// Répare les emphases mal formées rédigées dans le back-office.
 /// Garde-fous : jamais à travers un retour à la ligne (protège les
 /// puces), contenu italique commençant par lettre/guillemet (protège
 /// « 3 * 4 * 5 »). Idempotent.
 String normaliserMarkdown(String texte) {
   if (texte.isEmpty) return texte;
-  var out = texte;
+  // ⭐ V2.20.0 — le HTML inline est converti AVANT tout le reste.
+  var out = _htmlVersTexte(texte);
 
   // Titres : « #Titre » → « # Titre »
   out = out.replaceAllMapped(

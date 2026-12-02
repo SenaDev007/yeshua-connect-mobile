@@ -21,6 +21,8 @@ import 'package:go_router/go_router.dart';
 import '../../core/theme/app_colors.dart';
 import '../../data/models/contenu_models.dart';
 import '../../state/contenu_controller.dart';
+import '../widgets/contenu_widgets.dart' show resoudreUrl;
+import '../widgets/visionneuse_photo.dart';
 
 class GalerieScreen extends ConsumerStatefulWidget {
   const GalerieScreen({super.key});
@@ -114,37 +116,60 @@ class _GalerieScreenState extends ConsumerState<GalerieScreen> {
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 18),
                   child: Column(
                     children: [
-                      // ── La photo (plein cadre) ──
+                      // ── ⭐ V2.20.0 — La photo ENTIÈRE (son orientation
+                      //    d'origine, jamais recadrée : portrait vu en
+                      //    portrait, paysage vu en paysage) — pincement
+                      //    pour zoomer ICI même, appui → visionneuse plein
+                      //    écran. (Avant : BoxFit.cover qui découpait les
+                      //    bords des images paysage.) ──
                       Expanded(
-                        child: Container(
-                          width: double.infinity,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                              color: AppColors.or.withValues(alpha: 0.45),
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: AppColors.or.withValues(alpha: 0.14),
-                                blurRadius: 16,
-                                offset: const Offset(0, 6),
-                              ),
-                            ],
+                        child: GestureDetector(
+                          onTap: () => ouvrirVisionneusePhoto(
+                            context,
+                            url: resoudreUrl(photo.imageUrl),
+                            titre: photo.titre,
+                            legende: photo.legende,
                           ),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(15),
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                photo.imageUrl.isNotEmpty
-                                    ? Image.network(
-                                        photo.imageUrl,
-                                        fit: BoxFit.cover,
-                                        errorBuilder: (_, __, ___) =>
-                                            const _GalerieIndisponible(),
+                          child: Container(
+                            width: double.infinity,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: AppColors.or.withValues(alpha: 0.45),
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: AppColors.or.withValues(alpha: 0.14),
+                                  blurRadius: 16,
+                                  offset: const Offset(0, 6),
+                                ),
+                              ],
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(15),
+                              child: Container(
+                                // Fond nuit derrière l'image : les bandes
+                                // « letterbox » (image entière ≠ ratio du
+                                // cadre) sont volontaires et élégantes.
+                                color: AppColors.nuit,
+                                alignment: Alignment.center,
+                                child: photo.imageUrl.isNotEmpty
+                                    ? InteractiveViewer(
+                                        panEnabled: true,
+                                        scaleEnabled: true,
+                                        minScale: 1.0,
+                                        maxScale: 5.0,
+                                        boundaryMargin:
+                                            const EdgeInsets.all(24),
+                                        child: Image.network(
+                                          resoudreUrl(photo.imageUrl),
+                                          fit: BoxFit.contain,
+                                          errorBuilder: (_, __, ___) =>
+                                              const _GalerieIndisponible(),
+                                        ),
                                       )
                                     : const _GalerieIndisponible(),
-                              ],
+                              ),
                             ),
                           ),
                         ),

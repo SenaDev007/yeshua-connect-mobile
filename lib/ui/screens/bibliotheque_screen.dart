@@ -35,6 +35,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../core/config/app_config.dart';
 import '../../core/theme/app_colors.dart';
+import '../../data/api/api_client.dart';
 import '../../data/models/book_model.dart';
 import '../../data/repositories/bibliotheque_repository.dart';
 import '../../state/contenu_controller.dart';
@@ -1079,62 +1080,96 @@ class _LecteurLivreScreen extends StatelessWidget {
     );
   }
 
-  // ⭐ V4.49 — VRAI téléchargement, retrouvable sur l'appareil.
+  // ⭐ V2.20.0 — TÉLÉCHARGEMENT FIABLE ET VÉRIFIÉ (retour utilisateur :
+  // « quand on clique sur télécharger, ça envoie la notification mais le
+  // fichier ne télécharge pas ; le système doit SAVOIR s'il y a eu
+  // téléchargement pour mettre à jour le compteur, comme sur le web »).
   //
-  // ANDROID : flutter_downloader télécharge avec NOTIFICATION de
-  // progression et enregistre le PDF dans le dossier PUBLIC
-  // « Téléchargements » (MediaStore) — l'utilisateur le retrouve dans
-  // l'app Fichiers (avant : stockage privé de l'app, introuvable). Un
-  // tap sur la notification ouvre le PDF (FileProvider au manifeste).
-  // Sur un appareil très ancien (API < 29) sans permission, repli sur
-  // le flux local + panneau de partage.
+  // Ce qui n'allait pas : FlutterDownloader.enqueue AVALAIT ses erreurs
+  // (il renvoie un taskId nul ou une tâche qui échoue silencieusement) —
+  // l'ancien code affichait « Téléchargement lancé » sans vérifier quoi
+  // que ce soit, et le compteur (route proxy ?dl=1) s'incrémentait alors
+  // même qu'aucun fichier n'était arrivé sur l'appareil.
   //
-  // iOS / repli : téléchargement local (Dio, progression) puis panneau
-  // de partage système (« Enregistrer sur l'appareil », Files, Drive…).
+  // Dorénavant :
+  //   ① le PDF est demandé SANS comptage automatique (?dl=0) ;
+  //   ② Android : flutter_downloader (notification + dossier public
+  //      « Téléchargements ») — la tâche est SURVEILLÉE jusqu'à son
+  //      statut réel (complete / failed / canceled) ;
+  //   ③ échec ou repli iOS : téléchargement Dio (le chemin qui réussit
+  //      pour le lecteur intégré) + panneau de partage natif ;
+  //   ④ SEULEMENT après une réception CONFIRMÉE, POST
+  //      /api/books/<id>/file/confirm incrémente le compteur côté serveur
+  //      — les statistiques reflètent exactement les téléchargements
+  //      réels, comme sur le web.
   Future<void> _telecharger(BuildContext context) async {
     if (book.fileUrl == null || book.fileUrl!.isEmpty) return;
 
-    // ⭐ V2.19.2 — téléchargement via le PROXY du site
-    // /api/books/<id>/file?dl=1 : le serveur incrémente le compteur de
-    // téléchargements (les statistiques web et mobile affichent enfin les
-    // vrais nombres — avant, rien ne les incrémentait) et sert le PDF
-    // proprement. Le nom local reste « Titre_du_livre.pdf »
-    // (nomFichierPdfPropre) — fini les noms techniques pdf-1796….pdf.
-    final url =
-        '${AppConfig.apiBaseUrl}/api/books/${book.id}/file?dl=1';
-
+    // Sans ?dl=1 → le proxy NE compte PAS : le comptage passe par la
+    // confirmation après réception vérifiée (étape ④).
+    final urlSansComptage =
+        '${AppConfig.apiBaseUrl}/api/books/${book.id}/file?dl=0';
     final nomPropre = nomFichierPdfPropre(book.title);
 
+    // ── ② Android : flutter_downloader — statut SURVEILLÉ ──
     if (Platform.isAndroid) {
       try {
         await FlutterDownloader.initialize(debug: false);
         final Directory dirTemp = await getApplicationDocumentsDirectory();
-        await FlutterDownloader.enqueue(
-          url: url,
+        final taskId = await FlutterDownloader.enqueue(
+          url: urlSansComptage,
           savedDir: dirTemp.path,
           fileName: nomPropre,
           showNotification: true,
           openFileFromNotification: true,
           saveInPublicStorage: true,
         );
-        if (!context.mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-                'Téléchargement lancé — « ${book.title} » sera enregistré dans le dossier Téléchargements de l\'appareil (suivez la notification).'),
-            backgroundColor: AppColors.pourpreClair,
-            duration: const Duration(seconds: 5),
-          ),
-        );
-        return;
+
+        if (taskId != null) {
+          final statut = await _attendreFinTache(taskId);
+          if (statut == DownloadTaskStatus.complete) {
+            // ④ Réception CONFIRMÉE → compteur +1 (côté serveur).
+            await _confirmerTelechargement();
+            if (!context.mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                    '« ${book.title} » est téléchargé — fichier dans le dossier '
+                    'Téléchargements de l\'appareil (ou via la notification).'),
+                backgroundColor: AppColors.pourpreClair,
+                duration: const Duration(seconds: 5),
+              ),
+            );
+            return;
+          }
+          if (statut != DownloadTaskStatus.failed &&
+              statut != DownloadTaskStatus.canceled) {
+            // Tâche encore en cours au bout du délai de surveillance :
+            // la notification système continue — on ne compte PAS ce
+            // qu'on n'a pas pu vérifier, et on ne lance pas de second
+            // téléchargement en parallèle.
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                      'Téléchargement en cours — suivez la notification ; le '
+                      'compteur de « ${book.title} » sera mis à jour à la fin.'),
+                  backgroundColor: AppColors.pourpreClair,
+                ),
+              );
+            }
+            return;
+          }
+          // failed / canceled → repli Dio ci-dessous (le fichier EST
+          // livré cette fois).
+        }
       } catch (_) {
         // WorkManager indisponible / permission manquante (API 24-28)
         // → repli : téléchargement local + panneau de partage ci-dessous.
       }
     }
 
-    // ── Repli iOS + Android ancien : local + partage ──
-    // Repertoire local (documents de l'app — persistant, sans permission).
+    // ── ③ Repli iOS + Android : Dio (progression) + panneau de partage ──
     final Directory dir = await getApplicationDocumentsDirectory();
     final chemin = '${dir.path}/$nomPropre';
 
@@ -1192,7 +1227,7 @@ class _LecteurLivreScreen extends StatelessWidget {
 
     try {
       await Dio().download(
-        url,
+        urlSansComptage,
         chemin,
         onReceiveProgress: (recus, total) {
           if (total > 0) {
@@ -1205,11 +1240,13 @@ class _LecteurLivreScreen extends StatelessWidget {
       progression.remove();
       progression = null;
 
-      // ⭐ Ouverture du panneau de partage : « Enregistrer sur
-      // l'appareil », Drive, WhatsApp… — le fichier EST téléchargé et
-      // remis à l'utilisateur (au lieu d'un faux message).
-      // API share_plus 10.x : Share.shareXFiles. L'API SharePlus.instance.share
-      // n'existe qu'à partir de share_plus 11.0.0.
+      // ④ Réception CONFIRMÉE → compteur +1 (côté serveur), avant même
+      // le partage (le fichier EST sur l'appareil).
+      await _confirmerTelechargement();
+
+      // Panneau de partage : « Enregistrer sur l'appareil », Drive,
+      // WhatsApp… API share_plus 10.x : Share.shareXFiles (l'API
+      // SharePlus.instance.share n'existe qu'à partir de 11.0.0).
       final rendu = await Share.shareXFiles(
         [XFile(chemin, mimeType: 'application/pdf')],
         text: book.title,
@@ -1235,6 +1272,47 @@ class _LecteurLivreScreen extends StatelessWidget {
         ),
       );
     }
+  }
+
+  /// Surveille la tâche flutter_downloader jusqu'à un état terminal
+  /// (complete / failed / canceled). Renvoie null si aucune information
+  /// fiable au bout du délai — on ne compte alors PAS le téléchargement.
+  Future<DownloadTaskStatus?> _attendreFinTache(String taskId) async {
+    // ~4 minutes maximum (160 tours de 1,5 s) — au-delà, la notification
+    // système reste la source pour l'utilisateur.
+    for (var i = 0; i < 160; i++) {
+      await Future.delayed(const Duration(milliseconds: 1500));
+      try {
+        final taches = await FlutterDownloader.loadTasks();
+        DownloadTask? tache;
+        for (final t in taches ?? const <DownloadTask>[]) {
+          if (t.taskId == taskId) {
+            tache = t;
+            break;
+          }
+        }
+        if (tache == null) continue;
+        if (tache.status == DownloadTaskStatus.complete ||
+            tache.status == DownloadTaskStatus.failed ||
+            tache.status == DownloadTaskStatus.canceled) {
+          return tache.status;
+        }
+      } catch (_) {
+        // Base de tâches indisponible → surveillance impossible.
+        return null;
+      }
+    }
+    return null;
+  }
+
+  /// ④ POST /api/books/<id>/file/confirm — le serveur incrémente le
+  /// compteur de téléchargements UNIQUEMENT quand l'app a la preuve que
+  /// le fichier est arrivé sur l'appareil (même source de vérité que le
+  /// web : Book.downloadCount). Échec réseau → silencieux, non bloquant.
+  Future<void> _confirmerTelechargement() async {
+    try {
+      await ApiClient.instance.postJson('/api/books/${book.id}/file/confirm');
+    } catch (_) {/* le compteur ne bloque jamais le téléchargement */}
   }
 }
 
