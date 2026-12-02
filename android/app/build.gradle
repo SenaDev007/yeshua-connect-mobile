@@ -65,27 +65,22 @@ android {
         resourceConfigurations += ["fr"]
     }
 
-    // ⭐ V2.20.0 — SPLITS ABI PAR DÉFAUT (retour utilisateur : « l'ancienne
-    // version faisait ~50 Mo, la dernière 200 et quelques Mo — pourquoi ? »).
-    // CAUSE : le dernier APK a été généré par `flutter build apk --release`
-    // SANS `--split-per-abi` → APK UNIVERSEL embarquant les bibliothèques
-    // natives (LiveKit/WebRTC, Agora, Firebase…) des 4 architectures
-    // (armeabi-v7a + arm64-v8a + x86 + x86_64), soit ~4× le poids normal.
-    // Ce bloc AGP force les APK SÉPARÉS par architecture pour TOUT build
-    // `flutter build apk --release` (plus besoin de se souvenir du flag) :
-    //   · app-arm64-v8a-release.apk   (~50 Mo — téléphones actuels)
-    //   · app-armeabi-v7a-release.apk (~45 Mo — anciens téléphones)
-    //   · app-x86_64-release.apk      (émulateurs)
-    // AUCUN APK universel n'est produit (universalApk false) — celui qui
-    // diffuse l'app prend le fichier de l'architecture cible.
-    splits {
-        abi {
-            enable true
-            reset()
-            include 'armeabi-v7a', 'arm64-v8a', 'x86_64'
-            universalApk false
-        }
-    }
+    // ⭐ V2.20.1 — RETRAIT DU BLOC SPLITS ABI (V2.20.0) : il a BLOQUÉ tous
+    // les builds Gradle (y compris `flutter build appbundle --release`, donc
+    // la soumission Play). CAUSE : le plugin Flutter fixe lui-même
+    // `ndk.abiFilters` (plateformes cibles par défaut armeabi-v7a +
+    // arm64-v8a + x86_64) et AGP interdit de combiner `ndk.abiFilters` avec
+    // `splits.abi` → « Conflicting configuration… in ndk abiFilters cannot
+    // be present when splits abi filters are set » à l'évaluation du projet
+    // :app (remontée via evaluationDependsOn dans android/build.gradle).
+    // Les APK séparés par architecture s'obtiennent par le drapeau officiel
+    // du flutter tool, qui configure les splits sans conflit :
+    //   `flutter build apk --release --split-per-abi`
+    //   → app-arm64-v8a-release.apk   (~50 Mo — téléphones actuels)
+    //   → app-armeabi-v7a-release.apk (~45 Mo — anciens téléphones)
+    //   → app-x86_64-release.apk      (émulateurs)
+    // Le AAB (`flutter build appbundle --release`) n'utilise jamais les
+    // splits : le Play Store redécoupe lui-même le bundle par appareil.
 
     // ⭐ V2.9 — Signature release depuis key.properties (Play Store).
     signingConfigs {

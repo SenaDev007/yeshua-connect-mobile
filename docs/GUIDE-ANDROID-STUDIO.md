@@ -150,12 +150,14 @@ christ-libere-app/build/app/outputs/flutter-apk/app-release.apk
 ```bash
 cd christ-libere-app
 
-# APK « universel » (un seul fichier, tous les téléphones)
-flutter build apk --release
-
-# ⭐ RECOMMANDÉ — APK découpé par architecture (3 fichiers 3× plus légers ;
-#   le TECNO KI5k = arm64-v8a ; partagez arm64-v8a pour les téléphones modernes)
+# ⭐ APK découpé par architecture (3 fichiers ~50 Mo ; le TECNO KI5k =
+#   arm64-v8a ; partagez arm64-v8a pour les téléphones modernes)
 flutter build apk --release --split-per-abi
+
+# ⛔ À ÉVITER — APK « universel » (~200+ Mo : embarque les 4 architectures
+#   LiveKit/Agora). Uniquement si vous avez besoin d'UN fichier pour tous
+#   les appareils et que la taille ne compte pas.
+flutter build apk --release
 ```
 
 Résultat dans `build/app/outputs/flutter-apk/` :
@@ -298,8 +300,8 @@ flutter build apk --release --split-per-abi
 | Commande | Fichier produit (depuis la racine du projet) |
 |---|---|
 | `flutter build appbundle --release` | `build\app\outputs\bundle\release\app-release.aab` |
-| `flutter build apk --release` | `build\app\outputs\flutter-apk\app-release.apk` |
-| `flutter build apk --release --split-per-abi` | `build\app\outputs\flutter-apk\app-arm64-v8a-release.apk` (+ v7a, x86_64) |
+| `flutter build apk --release --split-per-abi` | `build\app\outputs\flutter-apk\app-arm64-v8a-release.apk` (+ v7a, x86_64) — ⭐ à utiliser |
+| `flutter build apk --release` | `build\app\outputs\flutter-apk\app-release.apk` — ⛔ universel ~200+ Mo, à éviter |
 
 Sur votre machine cela donne :
 
@@ -335,7 +337,7 @@ C:\Users\USER\AndroidStudioProjects\yeshua-connect-mobile\build\app\outputs\flut
 ## Annexe A — Signature permanente (facultatif, pour les pros)
 
 Pour ne plus saisir la clé à chaque build GUI et permettre
-`flutter build apk --release` direct :
+`flutter build apk --release --split-per-abi` direct :
 
 1. Créez le fichier `android/key.properties` :
 
