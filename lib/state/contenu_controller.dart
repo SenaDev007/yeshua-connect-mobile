@@ -93,6 +93,9 @@ class ContenuController extends StateNotifier<ContenuState> {
       // ⭐ V2.18.9 — galerie photos + contacts de don (web V4.54).
       final galerieJson = await _db.lireContenu('galerie');
       final contactsJson = await _db.lireContenu('contacts');
+      // ⭐ V2.19.0 — affiche DONATION éditable + photos COMMUNAUTÉ (V4.55).
+      final afficheJson = await _db.lireContenu('afficheDonation');
+      final communauteJson = await _db.lireContenu('communaute');
       final livesJson = await _db.lireContenu('lives');
       final dispersesJson = await _db.lireContenu('disperses');
       final maj = await _db.dateMajContenu('serviteurs');
@@ -139,6 +142,10 @@ class ContenuController extends StateNotifier<ContenuState> {
         contacts: contactsJson is Map<String, dynamic>
             ? ContactsDonModele.fromJson(contactsJson)
             : const ContactsDonModele(),
+        afficheDonation:
+            afficheJson is String ? afficheJson : state.afficheDonation,
+        communaute: _liste<PhotoCommunauteModele>(
+          communauteJson, (j) => PhotoCommunauteModele.fromJson(j)),
         liveEnCours: livesMap['enCours'] is Map<String, dynamic>
             ? LiveEnCoursModele.fromJson(
                 livesMap['enCours'] as Map<String, dynamic>)
@@ -200,6 +207,9 @@ class ContenuController extends StateNotifier<ContenuState> {
       // deux clés suivent la resync automatique (hash /api/app/content).
       await _db.ecrireContenu('galerie', data['galerie'] ?? []);
       await _db.ecrireContenu('contacts', data['contacts'] ?? {});
+      // ⭐ V2.19.0 — affiche DONATION éditable + photos COMMUNAUTÉ (V4.55).
+      await _db.ecrireContenu('afficheDonation', data['afficheDonation'] ?? '');
+      await _db.ecrireContenu('communaute', data['communaute'] ?? []);
       await _db.ecrireContenu('lives', data['lives'] ?? {});
       await _db.ecrireContenu('disperses', data['disperses'] ?? {});
       await _db.ecrireMeta(

@@ -492,6 +492,32 @@ class ContactsDonModele {
   List<ContactDonModele> get tous => [reine, afrika];
 }
 
+/// ⭐ V2.19.0 — PHOTO DE LA COMMUNAUTÉ (web V4.55) : les photos de la
+/// section « Communauté » du site DÉFILENT et BASCULENT avec leur
+/// libellé — paramétrées au back-office (/admin/communaute). Source
+/// unique : bundle /api/app/sync (clé « communaute »).
+class PhotoCommunauteModele {
+  final String id;
+  final String imageUrl;
+  final String libelle;
+  final int ordre;
+
+  const PhotoCommunauteModele({
+    required this.id,
+    required this.imageUrl,
+    this.libelle = '',
+    this.ordre = 0,
+  });
+
+  factory PhotoCommunauteModele.fromJson(Map<String, dynamic> json) =>
+      PhotoCommunauteModele(
+        id: json['id'] as String? ?? '',
+        imageUrl: json['imageUrl'] as String? ?? '',
+        libelle: json['libelle'] as String? ?? '',
+        ordre: json['ordre'] is num ? (json['ordre'] as num).toInt() : 0,
+      );
+}
+
 /// Live programmé à venir.
 class LiveAVenirModele {
   final String id;
@@ -691,6 +717,15 @@ class ContenuState {
   /// ⭐ V2.18.9 — contacts de don éditables (/admin/parametres) : la page
   /// Contribuer affiche ces numéros — plus jamais codés en dur.
   final ContactsDonModele contacts;
+
+  /// ⭐ V2.19.0 — AFFICHE « DONATION » éditable (/admin/parametres →
+  /// SiteSetting) : la page Contribuer affiche cette image — repli =
+  /// affiche officielle embarquée.
+  final String afficheDonation;
+
+  /// ⭐ V2.19.0 — photos de la COMMUNAUTÉ (web V4.55) : carrousel
+  /// d'accueil — photos qui basculent avec leur libellé.
+  final List<PhotoCommunauteModele> communaute;
   final LiveEnCoursModele? liveEnCours;
   final List<LiveAVenirModele> livesAVenir;
   final int dispersesTotal;
@@ -719,6 +754,8 @@ class ContenuState {
     this.annonces = const [],
     this.galerie = const [],
     this.contacts = const ContactsDonModele(),
+    this.afficheDonation = '',
+    this.communaute = const [],
     this.liveEnCours,
     this.livesAVenir = const [],
     this.dispersesTotal = 0,
@@ -743,6 +780,8 @@ class ContenuState {
     List<AnnonceMinistereModele>? annonces,
     List<PhotoGalerieModele>? galerie,
     ContactsDonModele? contacts,
+    String? afficheDonation,
+    List<PhotoCommunauteModele>? communaute,
     LiveEnCoursModele? liveEnCours,
     bool effacerLiveEnCours = false,
     List<LiveAVenirModele>? livesAVenir,
@@ -762,6 +801,8 @@ class ContenuState {
         annonces: annonces ?? this.annonces,
         galerie: galerie ?? this.galerie,
         contacts: contacts ?? this.contacts,
+        afficheDonation: afficheDonation ?? this.afficheDonation,
+        communaute: communaute ?? this.communaute,
         liveEnCours:
             effacerLiveEnCours ? null : (liveEnCours ?? this.liveEnCours),
         livesAVenir: livesAVenir ?? this.livesAVenir,

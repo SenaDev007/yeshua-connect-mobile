@@ -27,6 +27,11 @@ import 'dart:io' show Platform;
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+// ⭐ V2.19.0 — canal Android « annonces_ministere » (importance MAX +
+// sonnerie) : la notification d'annonce/actualité SONNE même quand
+// l'application est fermée (directive du pasteur : « une push
+// notification avec une sonnerie, exactement comme WhatsApp »).
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import '../../data/api/api_client.dart';
 
@@ -198,6 +203,29 @@ class PushService {
           _directsOuvertes.add(message);
         }
       });
+
+      // ⭐ V2.19.0 — CRÉATION DU CANAL « annonces_ministere » (Android 8+)
+      // : importance MAX + sonnerie — le serveur référence ce canal dans
+      // le payload FCM (android.channel_id) ; la notification d'une
+      // annonce ou d'une actualité publiée SOUNE alors même app fermée
+      // (affichage système automatique, comme WhatsApp).
+      try {
+        const canalAnnonces = AndroidNotificationChannel(
+          'annonces_ministere',
+          'Annonces & Actualités du ministère',
+          description:
+              'Nouvelle annonce ou actualité publiée par le Mouvement Christ Libère.',
+          importance: Importance.max,
+          playSound: true,
+          enableVibration: true,
+        );
+        await const FlutterLocalNotificationsPlugin()
+            .resolvePlatformSpecificImplementation<
+                AndroidFlutterLocalNotificationsPlugin>()
+            ?.createNotificationChannel(canalAnnonces);
+      } catch (_) {
+        // Canal déjà créé / plateforme non Android : best-effort.
+      }
 
       // Rotation du token → ré-enregistrement au backend.
       messaging.onTokenRefresh.listen((_) {

@@ -162,6 +162,13 @@ class AccueilScreen extends ConsumerWidget {
           if (!contenu.jamaisSynchronise && contenu.galerie.isNotEmpty)
             const SliverToBoxAdapter(child: _CarrouselGalerie()),
 
+          // ── ⭐ V2.19.0 — CARROUSEL « COMMUNAUTÉ » (web V4.55) : les
+          // photos de la communauté défilent et BASCULENT automatiquement
+          // (toutes les 6 secondes) avec leur LIBELLÉ — paramétrables au
+          // back-office /admin/communaute, même source que le site. ──
+          if (!contenu.jamaisSynchronise && contenu.communaute.isNotEmpty)
+            const SliverToBoxAdapter(child: _CarrouselCommunaute()),
+
           // ── Contenu principal ──
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
@@ -1259,6 +1266,191 @@ class _FondGalerieVide extends StatelessWidget {
           color: Color(0x85FFFFFF),
         ),
       ),
+    );
+  }
+}
+
+/// ⭐ V2.19.0 — CARROUSEL « COMMUNAUTÉ » de l'accueil (web V4.55) : les
+/// photos de la communauté défilent et BASCULENT automatiquement (une
+/// photo toutes les 6 secondes) avec leur LIBELLÉ — paramétrées au
+/// back-office /admin/communaute, même source que le site (bundle
+/// /api/app/sync → miroir SQLite).
+class _CarrouselCommunaute extends ConsumerStatefulWidget {
+  const _CarrouselCommunaute();
+
+  @override
+  ConsumerState<_CarrouselCommunaute> createState() =>
+      _CarrouselCommunauteState();
+}
+
+class _CarrouselCommunauteState extends ConsumerState<_CarrouselCommunaute> {
+  final PageController _controleur = PageController();
+  Timer? _minuteur;
+
+  @override
+  void initState() {
+    super.initState();
+    // Défilement automatique : UNE PHOTO toutes les 6 SECONDES — les
+    // photos basculent, avec leur libellé (directive du pasteur).
+    _minuteur = Timer.periodic(const Duration(seconds: 6), (_) {
+      final photos = ref.read(contenuProvider).communaute;
+      if (photos.length < 2 || !mounted) return;
+      final courant = _controleur.hasClients
+          ? (_controleur.page?.round() ?? 0)
+          : 0;
+      final suivant = (courant + 1) % photos.length;
+      _controleur.animateToPage(
+        suivant,
+        duration: const Duration(milliseconds: 650),
+        curve: Curves.easeInOut,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _minuteur?.cancel();
+    _controleur.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final photos = ref.watch(contenuProvider).communaute;
+    if (photos.isEmpty) return const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // En-tête « Communauté » (même style que la galerie).
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 18, 16, 2),
+          child: Row(
+            children: [
+              const Icon(Icons.diversity_3_outlined,
+                  size: 18, color: AppColors.or),
+              const SizedBox(width: 8),
+              const Text(
+                'Communauté',
+                style: TextStyle(
+                  color: AppColors.encre,
+                  fontSize: 16.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                '${photos.length} photo${photos.length > 1 ? 's' : ''}',
+                style: const TextStyle(
+                  color: AppColors.encreEteinte,
+                  fontSize: 11,
+                ),
+              ),
+            ],
+          ),
+        ),
+        SizedBox(
+          height: 252,
+          child: PageView.builder(
+            controller: _controleur,
+            itemCount: photos.length,
+            itemBuilder: (context, i) {
+              final photo = photos[i];
+              return Container(
+                margin: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: AppColors.or.withValues(alpha: 0.45),
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.or.withValues(alpha: 0.14),
+                      blurRadius: 14,
+                      offset: const Offset(0, 5),
+                    ),
+                  ],
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(13),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      // ── La photo (plein cadre) ──
+                      photo.imageUrl.isNotEmpty
+                          ? Image.network(
+                              photo.imageUrl,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => _FondGalerieVide(),
+                            )
+                          : _FondGalerieVide(),
+
+                      // ── Dégradé + LIBELLÉ (titre de la photo) ──
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: Container(
+                          padding: const EdgeInsets.fromLTRB(14, 34, 14, 12),
+                          decoration: const BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Colors.transparent,
+                                Color(0xB31E0F2B),
+                                Color(0xE61E0F2B),
+                              ],
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(
+                                    Icons.diversity_3_outlined,
+                                    size: 13,
+                                    color: AppColors.or,
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    'COMMUNAUTÉ  ·  ${i + 1} / ${photos.length}',
+                                    style: const TextStyle(
+                                      color: AppColors.orPastel,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 0.8,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (photo.libelle.isNotEmpty) ...[
+                                const SizedBox(height: 5),
+                                Text(
+                                  photo.libelle,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 13.5,
+                                    fontStyle: FontStyle.italic,
+                                    height: 1.3,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }
