@@ -6,6 +6,12 @@
 /// moment de l'ajout). L'utilisateur peut aussi balayer à la main — le
 /// défilement automatique reprend ensuite depuis la photo courante.
 ///
+/// ⭐ V2.22.2 — TIRER POUR RAFRAÎCHIR : une suppression (unitaire ou
+/// multiple) faite au back-office web est reflétée automatiquement par
+/// la resync (hash /api/app/content ≤ 60 s) — ce geste permet de FORCER
+/// la resynchronisation immédiatement (appelle synchroniser(), qui
+/// réécrit les clés « galerie » ET « communaute » de la base locale).
+///
 /// HORS-LIGNE : photos depuis la base SQLite locale (miroir du bundle
 /// /api/app/sync — la MÊME source que le site). La lecture des images
 /// exige le réseau (seule fonction du ministère dans ce cas, comme les
@@ -104,9 +110,25 @@ class _GalerieScreenState extends ConsumerState<GalerieScreen> {
             ),
         ],
       ),
-      body: photos.isEmpty
-          ? const _GalerieVide()
-          : PageView.builder(
+      body: RefreshIndicator(
+        // ⭐ V2.22.2 — tirer pour rafraîchir : resynchronise le contenu
+        // (galerie + communauté) depuis /api/app/sync. La PageView ne
+        // consomme que les drags HORIZONTAUX, le geste vertical atteint
+        // donc bien le RefreshIndicator.
+        color: AppColors.or,
+        backgroundColor: AppColors.pourpre,
+        onRefresh: () =>
+            ref.read(contenuProvider.notifier).synchroniser(),
+        child: photos.isEmpty
+            ? ListView(
+                // Scrollable minimal pour que le geste « tirer »
+                // fonctionne aussi sur l'état vide.
+                children: const <Widget>[
+                  SizedBox(height: 140),
+                  _GalerieVide(),
+                ],
+              )
+            : PageView.builder(
               controller: _controleur,
               itemCount: photos.length,
               onPageChanged: (_) => _demarrerDefilement(),
@@ -264,6 +286,7 @@ class _GalerieScreenState extends ConsumerState<GalerieScreen> {
                 );
               },
             ),
+      ),
       floatingActionButton: photos.isEmpty
           ? null
           : FloatingActionButton.extended(
@@ -282,13 +305,14 @@ class _GalerieScreenState extends ConsumerState<GalerieScreen> {
 }
 
 /// État vide (première synchronisation ou galerie vide côté back-office).
+/// ⭐ V2.22.2 : plus de `Center` — posé dans la ListView (scrollable) pour
+/// que « tirer pour rafraîchir » fonctionne aussi sur l'état vide.
 class _GalerieVide extends StatelessWidget {
   const _GalerieVide();
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
+    return Padding(
         padding: const EdgeInsets.all(32),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -320,8 +344,7 @@ class _GalerieVide extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
+      );
   }
 }
 
