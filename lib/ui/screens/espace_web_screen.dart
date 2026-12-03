@@ -26,6 +26,7 @@ import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
@@ -152,11 +153,53 @@ class _EspaceWebScreenState extends State<EspaceWebScreen> {
       });
       // Autoplay des médias (lecteurs intégrés des espaces).
       android.setMediaPlaybackRequiresUserGesture(false);
+
+      // ⭐ V2.21 — CAMÉRA & MICRO pour le STUDIO LIVE dans la WebView :
+      // quand une page de l'espace (studio du direct) demande l'accès à la
+      // caméra / au micro, on demande d'abord les permissions natives
+      // Android, puis on accorde la permission WEB — sans ce pont,
+      // getUserMedia échoue silencieusement et la diffusion live (caméra
+      // portrait ou paysage) est impossible depuis l'application.
+      android.setOnPlatformPermissionRequest((request) {
+        unawaited(_accorderPermissionsMedia(request));
+      });
     }
 
     // Lancement du chargement APRÈS configuration complète.
     controleur.loadRequest(Uri.parse(widget.params.url));
     return controleur;
+  }
+
+  /// ⭐ V2.21 — Traduit une demande de permission WEB (caméra, micro…) de la
+  /// WebView en permissions natives Android (dialogue système), puis accorde
+  /// ou refuse côté WebView selon le résultat.
+  Future<void> _accorderPermissionsMedia(dynamic request) async {
+    try {
+      // Les types sont des enum WebViewPermissionResourceType (CAMERA,
+      // MICROPHONE, AUDIO_AND_VIDEO_CAPTURE…) — comparaison par chaîne pour
+      // éviter d'importer le platform interface juste pour un switch.
+      final types = (request.types as List<dynamic>).map((t) => t.toString()).join(' ');
+      final veutCamera = types.contains('CAMERA');
+      final veutMicro = types.contains('MICROPHONE') || types.contains('AUDIO');
+      if (veutCamera || veutMicro) {
+        await [
+          if (veutCamera) Permission.camera,
+          if (veutMicro) Permission.microphone,
+        ].request();
+      }
+      final cameraOk = !veutCamera || await Permission.camera.isGranted;
+      final microOk = !veutMicro || await Permission.microphone.isGranted;
+      if (cameraOk && microOk) {
+        await request.grant();
+      } else {
+        await request.deny();
+      }
+    } catch (e) {
+      debugPrint('[espace_web] Permission média WebView : $e');
+      try {
+        await request.deny();
+      } catch (_) {}
+    }
   }
 
   /// La flèche « web » s'allume seulement s'il y a une page précédente
