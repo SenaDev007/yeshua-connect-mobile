@@ -12,6 +12,7 @@ import 'dart:async';
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:livekit_client/livekit_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
@@ -52,9 +53,15 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
   bool _likeEnCours = false;
   String? _liveIdCharges;
 
+  // ⭐ V2.22 — PAGE PUBLIQUE : identifiant anonyme PERSISTANT du viewer
+  // sans compte (compteur de viewers réel, équivalent du sessionId du web).
+  // Chargé au initState depuis SharedPreferences ; null tant que pas prêt.
+  String? _idAnonyme;
+
   @override
   void initState() {
     super.initState();
+    _chargerIdAnonyme();
     // L'horloge du direct tourne côté écran (figée pendant la pause).
     _ticDuree = Timer.periodic(const Duration(seconds: 1), (_) {
       final id = _liveIdResolu;
@@ -63,6 +70,19 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
         setState(() {});
       }
     });
+  }
+
+  Future<void> _chargerIdAnonyme() async {
+    final prefs = await SharedPreferences.getInstance();
+    final existant = prefs.getString('yc_live_anonyme_id');
+    if (existant != null) {
+      if (mounted) setState(() => _idAnonyme = existant);
+      return;
+    }
+    final nouveau =
+        'anon-${DateTime.now().millisecondsSinceEpoch}-${DateTime.now().microsecondsSinceEpoch % 999999}';
+    await prefs.setString('yc_live_anonyme_id', nouveau);
+    if (mounted) setState(() => _idAnonyme = nouveau);
   }
 
   @override
@@ -143,14 +163,19 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
     }
 
     // ── Démarrage du viewer (une seule fois) ──
+    // ⭐ V2.22 — PUBLIC COMME LE WEB : un fidèle NON connecté peut suivre
+    // le direct (lecture, chat public, likes — le serveur les autorise
+    // sans compte). Identifiant anonyme persistant pour le compteur.
     final session = ref.watch(authProvider).user;
     final liveId = _liveIdResolu;
-    if (liveId != null && session != null && !_demarre) {
+    if (liveId != null && !_demarre && (session != null || _idAnonyme != null)) {
       _demarre = true;
+      final userId = session?.id ?? _idAnonyme!;
+      final nomAffiche = session?.name ?? 'Fidèle';
       WidgetsBinding.instance.addPostFrameCallback((_) {
         ref
             .read(liveViewerProvider(liveId).notifier)
-            .demarrer(userId: session.id, nomAffiche: session.name);
+            .demarrer(userId: userId, nomAffiche: nomAffiche);
       });
     }
 
@@ -162,7 +187,20 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.nuit,
-      appBar: AppBar(title: const Text('Direct — Mouvement Christ Libère')),
+      appBar: AppBar(
+        title: const Text('Direct — Mouvement Christ Libère'),
+        // ⭐ V2.22 — page publique : un visiteur non connecté suit le
+        // direct ; l'accès à son compte reste disponible en un tap
+        // (retour automatique sur cette page après connexion via ?next).
+        actions: session == null
+            ? [
+                TextButton(
+                  onPressed: () => context.push('/login', extra: '/app/live'),
+                  child: const Text('Se connecter'),
+                ),
+              ]
+            : null,
+      ),
       body: liveId == null
           ? _vueSansDirect()
           : _corps(ref.watch(liveViewerProvider(liveId))),

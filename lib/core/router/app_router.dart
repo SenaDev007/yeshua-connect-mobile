@@ -76,6 +76,15 @@ const _prefixesProteges = [
 ];
 
 bool _estProtege(String loc) {
+  // ⭐ V2.22 — LE LIVE EST PUBLIC (demande du pasteur : « la page va
+  // s'ouvrir… exactement comme on l'a fait au niveau de la version web »).
+  // Lecture, chat public et likes ne requièrent pas de compte côté serveur
+  // — un fidèle non connecté peut suivre le direct ; le reste de la
+  // communauté (messagerie, appels, profil) reste protégé.
+  if (loc == '/app/live' || loc.startsWith('/app/live/')) return false;
+  if (loc == '/app/connect/live' || loc.startsWith('/app/connect/live/')) {
+    return false;
+  }
   // Les routes tab du shell vivent sous /app/connect/* — les autres
   // préfixes couvrent les accès directs historiques.
   return _prefixesProteges.any((p) => loc == p || loc.startsWith('$p/'));
@@ -117,6 +126,29 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           data: AppTheme.themeNuit,
           child: const RegisterScreen(),
         ),
+      ),
+
+      // ═════════════════════════════════════════════════════════════
+      //  ⭐ V2.22 — LIVE PUBLIC du ministère (hors shell communautaire,
+      //  comme la page /live/[id] du site) : ouverte par la bande défilante
+      //  de l'accueil et par les push de live (live_annonce / live_en_cours
+      //  → data.liveId). Sans connexion : lecture + chat public + likes.
+      // ═════════════════════════════════════════════════════════════
+      GoRoute(
+        path: '/app/live',
+        builder: (context, state) => Theme(
+          data: AppTheme.themeNuit,
+          child: const LiveScreen(),
+        ),
+        routes: [
+          GoRoute(
+            path: ':id',
+            builder: (context, state) => Theme(
+              data: AppTheme.themeNuit,
+              child: LiveScreen(liveId: state.pathParameters['id']),
+            ),
+          ),
+        ],
       ),
 
       // ═════════════════════════════════════════════════════════════

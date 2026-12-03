@@ -147,6 +147,21 @@ class AccueilScreen extends ConsumerWidget {
               ),
             ),
 
+          // ── ⭐ V2.22 — BANDE DÉFILANTE « LIVE PROGRAMMÉ » (demande du
+          // pasteur, parité avec la bande défilante du site) : quand aucun
+          // direct n'est en cours mais qu'un live est programmé, une bande
+          // dorée fait défiler l'annonce — un appui ouvre la page du live
+          // (publique, comme le web). ──
+          if (contenu.liveEnCours == null &&
+              contenu.livesAVenir.isNotEmpty &&
+              !contenu.jamaisSynchronise)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: _BandeauLiveAVenir(live: contenu.livesAVenir.first),
+              ),
+            ),
+
           // ── ⭐ V2.18.8 — BANDEAU « ANNONCES & ACTUALITÉS » : les
           // dernières publications du back-office (même source que le
           // site, web V4.53) défilent horizontalement — image de
@@ -285,6 +300,155 @@ class _BandeauBoutonsHero extends StatelessWidget {
 }
 
 // ═══════════════════════════════════════════════════════════════════
+//  TEXTE DÉFILANT (⭐ V2.22 — bande défilante des lives, parité avec la
+//  LiveAnnouncementBar du site) : le texte entre par la droite et sort à
+//  gauche en boucle continue, sans dépendance externe.
+// ═══════════════════════════════════════════════════════════════════
+
+class _TexteDefilant extends StatefulWidget {
+  final String texte;
+  final TextStyle style;
+
+  const _TexteDefilant({required this.texte, required this.style});
+
+  @override
+  State<_TexteDefilant> createState() => _TexteDefilantState();
+}
+
+class _TexteDefilantState extends State<_TexteDefilant>
+    with SingleTickerProviderStateMixin {
+  AnimationController? _controleur;
+  double _largeurTexte = 0;
+
+  // La vitesse s'adapte à la LONGUEUR du texte (~40 px/s) pour rester
+  // lisible quel que soit le message.
+  Duration get _duree {
+    if (_largeurTexte <= 0) return const Duration(seconds: 10);
+    return Duration(
+        milliseconds: (_largeurTexte / 40 * 1000).round().clamp(6000, 25000));
+  }
+
+  void _assurerControleur() {
+    if (_controleur == null) {
+      _controleur = AnimationController(vsync: this, duration: _duree)
+        ..repeat();
+    }
+  }
+
+  double _mesurer() {
+    final painter = TextPainter(
+      text: TextSpan(text: widget.texte, style: widget.style),
+      textDirection: TextDirection.ltr,
+    )..layout(maxWidth: double.infinity);
+    return painter.width;
+  }
+
+  @override
+  void didUpdateWidget(covariant _TexteDefilant ancien) {
+    super.didUpdateWidget(ancien);
+    // Le texte a changé (nouveau live / nouvelle date) → mesure + redémarrage
+    // propre de l'animation avec la bonne durée.
+    if (ancien.texte != widget.texte) {
+      _largeurTexte = _mesurer();
+      _controleur?.dispose();
+      _controleur = null;
+      _assurerControleur();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controleur?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_controleur == null) {
+      _largeurTexte = _mesurer();
+      _assurerControleur();
+    }
+    return ClipRect(
+      child: LayoutBuilder(
+        builder: (context, contraintes) {
+          // La « piste » : largeur du texte + un travers d'écran de garde.
+          final piste = _largeurTexte + contraintes.maxWidth + 60;
+          return AnimatedBuilder(
+            animation: _controleur!,
+            builder: (context, _) {
+              return Align(
+                alignment: Alignment.centerLeft,
+                child: Transform.translate(
+                  offset: Offset(-_controleur!.value * piste, 0),
+                  child: Text(
+                    widget.texte,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: widget.style,
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  BANDE DÉFILANTE « LIVE PROGRAMMÉ » (⭐ V2.22 — parité avec la bande du
+//  site) : quand aucun direct n'est en cours, le prochain live programé
+//  défile en doré ; un appui ouvre la page du live (publique).
+// ═══════════════════════════════════════════════════════════════════
+
+class _BandeauLiveAVenir extends StatelessWidget {
+  final LiveAVenirModele live;
+
+  const _BandeauLiveAVenir({required this.live});
+
+  @override
+  Widget build(BuildContext context) {
+    final date = live.programmeLe;
+    final quand = date != null
+        ? '${Formatters.jour(date)} à ${Formatters.heure(date)}'
+        : '';
+    final qui = live.nomServiteur.isNotEmpty ? '${live.nomServiteur} : ' : '';
+    final quandTexte = quand.isNotEmpty ? ' — $quand' : '';
+    final texte =
+        'LIVE PROGRAMMÉ — $qui${live.titre}$quandTexte — Touchez pour être prêt à rejoindre';
+    return GestureDetector(
+      onTap: () => context.push('/app/live/${live.id}'),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        decoration: BoxDecoration(
+          color: AppColors.or.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppColors.or.withValues(alpha: 0.55)),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.event, size: 16, color: AppColors.or),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _TexteDefilant(
+                texte: texte,
+                style: const TextStyle(
+                  color: AppColors.orPastel,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            const Icon(Icons.chevron_right, color: AppColors.or),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
 //  BANDEAU LIVE EN COURS
 // ═══════════════════════════════════════════════════════════════════
 
@@ -296,7 +460,7 @@ class _BandeauLive extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
-      onTap: () => context.push('/app/connect/live'),
+      onTap: () => context.push('/app/live'),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         decoration: BoxDecoration(
@@ -348,10 +512,11 @@ class _BandeauLive extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 2),
-                  Text(
-                    live.titre,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  // ⭐ V2.22 — BANDE DÉFILANTE : le titre défile en boucle
+                  // (demande du pasteur, parité avec la bande du site).
+                  _TexteDefilant(
+                    texte:
+                        '${live.titre} — Touchez pour rejoindre le direct',
                     style: const TextStyle(
                       color: AppColors.orPastel,
                       fontSize: 14,

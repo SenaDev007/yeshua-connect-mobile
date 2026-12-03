@@ -71,6 +71,8 @@ class _AnnonceGateState extends ConsumerState<_AnnonceGate> {
   StreamSubscription<RemoteMessage>? _abonnementOuvertes;
   StreamSubscription<RemoteMessage>? _abonnementDirectsRecues;
   StreamSubscription<RemoteMessage>? _abonnementDirectsOuvertes;
+  StreamSubscription<RemoteMessage>? _abonnementLivesRecues;
+  StreamSubscription<RemoteMessage>? _abonnementLivesOuvertes;
 
   @override
   void initState() {
@@ -94,6 +96,16 @@ class _AnnonceGateState extends ConsumerState<_AnnonceGate> {
       if (mounted) _ouvrirDirect(m);
     });
 
+    // ⭐ V2.22 — LIVES DU MINISTÈRE (demande du pasteur : bande défilante
+    // mobile + push) : premier plan → SnackBar avec action « Rejoindre » ;
+    // notification ouverte → la page du live (lecture seule + chat + likes,
+    // exactement comme le web).
+    _abonnementLivesRecues =
+        PushService.livesRecues.listen(_afficherSnackBarLive);
+    _abonnementLivesOuvertes = PushService.livesOuvertes.listen((m) {
+      if (mounted) _ouvrirLive(m);
+    });
+
     // App lancée DEPUIS une notification (elle était terminée) : le flux
     // a peut-être émis avant l'abonnement → cache consommé au démarrage.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -105,6 +117,11 @@ class _AnnonceGateState extends ConsumerState<_AnnonceGate> {
       if (mounted && directInitial != null) {
         _ouvrirDirect(directInitial);
       }
+      // ⭐ V2.22 — cache live consommé UNE fois (le getter remet null).
+      final liveInitial = PushService.prendreLiveInitial();
+      if (mounted && liveInitial != null) {
+        _ouvrirLive(liveInitial);
+      }
     });
   }
 
@@ -114,6 +131,8 @@ class _AnnonceGateState extends ConsumerState<_AnnonceGate> {
     _abonnementOuvertes?.cancel();
     _abonnementDirectsRecues?.cancel();
     _abonnementDirectsOuvertes?.cancel();
+    _abonnementLivesRecues?.cancel();
+    _abonnementLivesOuvertes?.cancel();
     super.dispose();
   }
 
@@ -141,6 +160,75 @@ class _AnnonceGateState extends ConsumerState<_AnnonceGate> {
     final conversationId = message.data['conversationId'];
     if (conversationId == null || conversationId.isEmpty) return;
     router.push('/app/connect/chat/$conversationId/canal-vocal');
+  }
+
+  /// ⭐ V2.22 — ouvre la PAGE DU LIVE du ministère (notification ouverte ou
+  /// action « Rejoindre » du SnackBar). Le live est PUBLIC (comme la page
+  /// /live/[id] du site) : lecture + chat + likes sans compte.
+  void _ouvrirLive(RemoteMessage message) {
+    final router = GoRouter.of(context);
+    final loc = router.routerDelegate.currentConfiguration.uri.toString();
+    // Jamais au beau milieu d'un appel.
+    if (loc == '/app/appel-entrant' || loc == '/app/appel') return;
+    final liveId = message.data['liveId'];
+    if (liveId == null || liveId.isEmpty) {
+      // Pas d'id exploitable → l'écran suit lui-même le live actif.
+      router.push('/app/live');
+      return;
+    }
+    router.push('/app/live/$liveId');
+  }
+
+  /// ⭐ V2.22 — live du ministère reçu AU PREMIER PLAN : SnackBar pourpre
+  /// avec action « Rejoindre » (pas de shofar — réservé aux directs de
+  /// canal vocal de la communauté).
+  void _afficherSnackBarLive(RemoteMessage message) {
+    if (!mounted) return;
+    final titre = message.notification?.title ??
+        (message.data['type'] == 'live_en_cours'
+            ? '🔴 Le live est en cours'
+            : '🔴 Live programmé');
+    final corps = message.notification?.body;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: AppColors.pourpre,
+        duration: const Duration(seconds: 8),
+        behavior: SnackBarBehavior.floating,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              titre,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: AppColors.orPastel,
+                fontWeight: FontWeight.w800,
+                fontSize: 13.5,
+              ),
+            ),
+            if (corps != null && corps.isNotEmpty) ...[
+              const SizedBox(height: 3),
+              Text(
+                corps,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: AppColors.texteSecondaire,
+                  fontSize: 12.5,
+                ),
+              ),
+            ],
+          ],
+        ),
+        action: SnackBarAction(
+          label: 'Rejoindre',
+          textColor: AppColors.or,
+          onPressed: () => _ouvrirLive(message),
+        ),
+      ),
+    );
   }
 
   /// ⭐ V2.18.5 — direct de canal reçu AU PREMIER PLAN : le shofar sonne

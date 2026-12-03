@@ -104,6 +104,18 @@ final StreamController<RemoteMessage> _directsOuvertes =
     StreamController<RemoteMessage>.broadcast();
 RemoteMessage? _directInitiale;
 
+/// ⭐ V2.22 — LIVES DU MINISTÈRE (demande du pasteur : « lorsque le live
+/// est programmé, ils doivent avoir une push notification… et pour les
+/// lives en cours aussi »). Le serveur envoie `data.type = "live_annonce"`
+/// (live programmé / reprogrammé / annulé — relay V3.36) ou
+/// `"live_en_cours"` (le direct démarre — /api/live/start) avec
+/// `data.liveId` ; l'app ouvre la page du live au tap.
+final StreamController<RemoteMessage> _livesRecues =
+    StreamController<RemoteMessage>.broadcast();
+final StreamController<RemoteMessage> _livesOuvertes =
+    StreamController<RemoteMessage>.broadcast();
+RemoteMessage? _liveInitial;
+
 /// Message initial mémorisé (app ouverte depuis une notification alors
 /// qu'elle était TERMINÉE — le flux broadcast pourrait émettre avant
 /// tout abonnement ; la racine de l'app consomme ce cache au démarrage).
@@ -123,6 +135,26 @@ class PushService {
   /// ⭐ V2.18.5 — Ce message FCM est-il le lancement d'un DIRECT de canal ?
   static bool _estDirectCanal(RemoteMessage message) =>
       message.data['type'] == 'direct_canal';
+
+  /// ⭐ V2.22 — Ce message FCM est-il une annonce de LIVE du ministère ?
+  /// (programmée, reprogrammée, annulée ou EN COURS.)
+  static bool _estLive(RemoteMessage message) =>
+      message.data['type'] == 'live_annonce' ||
+      message.data['type'] == 'live_en_cours';
+
+  /// Lives du ministère reçus AU PREMIER PLAN (SnackBar — app.dart).
+  static Stream<RemoteMessage> get livesRecues => _livesRecues.stream;
+
+  /// Ouvertures de notification de live (navigation — app.dart).
+  static Stream<RemoteMessage> get livesOuvertes => _livesOuvertes.stream;
+
+  /// Live d'ouverture mémorisé au lancement (app terminée) — consommé
+  /// UNE fois au démarrage par la racine de l'app, puis null.
+  static RemoteMessage? prendreLiveInitial() {
+    final m = _liveInitial;
+    _liveInitial = null;
+    return m;
+  }
 
   /// Directs reçus AU PREMIER PLAN (SnackBar + sonnerie — app.dart s'abonne).
   static Stream<RemoteMessage> get directsRecues => _directsRecues.stream;
@@ -182,6 +214,8 @@ class PushService {
         if (_estAnnonce(message)) _annoncesRecues.add(message);
         // ⭐ V2.18.5 — lancement d'un direct de canal au premier plan.
         if (_estDirectCanal(message)) _directsRecues.add(message);
+        // ⭐ V2.22 — live du ministère (programmée / en cours).
+        if (_estLive(message)) _livesRecues.add(message);
       });
 
       // ⭐ V2.17 — Ouverture d'une notification d'annonce (app en
@@ -189,6 +223,8 @@ class PushService {
       FirebaseMessaging.onMessageOpenedApp.listen((message) {
         if (_estAnnonce(message)) _annoncesOuvertes.add(message);
         if (_estDirectCanal(message)) _directsOuvertes.add(message);
+        // ⭐ V2.22 — ouverture d'une notification de live → page du live.
+        if (_estLive(message)) _livesOuvertes.add(message);
       });
 
       // ⭐ V2.17 — Ouverture depuis une notification alors que l'app
@@ -201,6 +237,11 @@ class PushService {
         if (message != null && _estDirectCanal(message)) {
           _directInitiale = message;
           _directsOuvertes.add(message);
+        }
+        // ⭐ V2.22 — live du ministère (page du live ouverte au démarrage).
+        if (message != null && _estLive(message)) {
+          _liveInitial = message;
+          _livesOuvertes.add(message);
         }
       });
 
@@ -225,6 +266,28 @@ class PushService {
             .resolvePlatformSpecificImplementation<
                 AndroidFlutterLocalNotificationsPlugin>()
             ?.createNotificationChannel(canalAnnonces);
+      } catch (_) {
+        // Canal déjà créé / plateforme non Android : best-effort.
+      }
+
+      // ⭐ V2.22 — CANAL « directs_ministere » : le serveur référence ce
+      // canal dans les payloads de LIVE (programmée, reprogrammée, annulée
+      // ou en cours) — importance MAX + sonnerie pour ne rater aucun
+      // direct du ministère.
+      try {
+        final canalDirects = AndroidNotificationChannel(
+          'directs_ministere',
+          'Lives du ministère',
+          description:
+              'Lives programmés et directs en cours du Mouvement Christ Libère.',
+          importance: Importance.max,
+          playSound: true,
+          enableVibration: true,
+        );
+        await FlutterLocalNotificationsPlugin()
+            .resolvePlatformSpecificImplementation<
+                AndroidFlutterLocalNotificationsPlugin>()
+            ?.createNotificationChannel(canalDirects);
       } catch (_) {
         // Canal déjà créé / plateforme non Android : best-effort.
       }
