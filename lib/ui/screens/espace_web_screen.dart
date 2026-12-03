@@ -143,7 +143,10 @@ class _EspaceWebScreenState extends State<EspaceWebScreen> {
             allowMultiple: params.mode == FileSelectorMode.openMultiple,
           );
           return resultat?.paths.whereType<String>().toList() ?? <String>[];
-        } catch (_) {
+        } catch (e) {
+          // ⭐ V2.18.8 — plus d'échec INVISIBLE : l'erreur du sélecteur est
+          // tracée (flutter run / adb logcat) au lieu d'un retour muet.
+          debugPrint('[espace_web] Sélecteur de fichiers : $e');
           return <String>[];
         }
       });
