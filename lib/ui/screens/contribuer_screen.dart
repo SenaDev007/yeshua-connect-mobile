@@ -16,6 +16,8 @@
 ///     (/admin/parametres) avec l'ICÔNE OFFICIELLE de WhatsApp ;
 ///   · les textes exacts de l'affiche.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -25,11 +27,31 @@ import '../widgets/icone_whatsapp.dart';
 import '../widgets/contenu_widgets.dart' show resoudreUrl;
 import '../../state/contenu_controller.dart';
 
-class ContribuerScreen extends ConsumerWidget {
+/// ⭐ V2.22.1 — RESYNCHRONISATION À L'OUVERTURE : l'affiche « DONATION »
+/// et les contacts viennent du réglage back-office (Paramètres dons) —
+/// JAMAIS codés en dur. La sync court déjà au démarrage de l'app et au
+/// retour du réseau ; ce refresh ajoute l'ouverture de la page elle-même
+/// (retour pasteur : « je ne vois pas l'image que j'ai uploadée ») —
+/// remplacer l'image au back-office se voit immédiatement sur la page,
+/// sans relancer l'app.
+class ContribuerScreen extends ConsumerStatefulWidget {
   const ContribuerScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ContribuerScreen> createState() => _ContribuerScreenState();
+}
+
+class _ContribuerScreenState extends ConsumerState<ContribuerScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // La page s'ouvre sur le cache local (instantané, marche hors-ligne),
+    // puis la resync remplace l'affiche/contacts si le réglage a changé.
+    unawaited(ref.read(contenuProvider.notifier).synchroniser());
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final contenu = ref.watch(contenuProvider);
 
     // Cartes WhatsApp (défauts = affiche officielle), jamais de lien invalide.
