@@ -60,6 +60,14 @@ dependencies:
   agora_rtc_engine: 6.5.5
   permission_handler: ^11.3.1
   file_picker: ^8.1.2
+  # ⭐ V2.23 — Sélecteur de fichiers DU WEBVIEW (back-office) : file_selector
+  # = implémentation Android NATIVE recommandée par l'équipe Flutter pour
+  # setOnShowFileSelector (flutter/flutter#118836). file_picker lançait une
+  # seconde activity en course avec le file chooser du WebView (Future
+  # jamais résolue → sélecteur muet dans TOUS les modules du back-office,
+  # alors que le navigateur fonctionnait). file_picker reste pour les
+  # écrans NATIFS (profil, retraite spirituelle) — sans conflit.
+  file_selector: ^1.0.3
   # ⭐ V2.5 — Compression photo de profil (JPEG natif) : même mécanique que
   # le web (canvas 256 JPEG ≤ 60 Ko) → PUT /api/user/profile accepte les
   # data-URL ≤ 100 Ko.

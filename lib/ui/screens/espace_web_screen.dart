@@ -16,15 +16,16 @@
 ///   · tout lien sortant de l'espace (site public « Voir le site »…) est
 ///     ouvert dans le navigateur externe — l'app ne capture jamais un
 ///     contenu étranger à l'espace ;
-///   · sélecteur de fichiers Android branché sur file_picker → les
-///     uploads (photos des héros, documents) fonctionnent depuis l'app ;
+///   · sélecteur de fichiers Android branché sur file_selector (implémentation
+///     native recommandée pour le WebView) → les uploads (photos des héros,
+///     documents) fonctionnent depuis l'app dans TOUS les modules ;
 ///   · barre de progression, état hors ligne, état d'erreur + réessayer,
 ///     et « Ouvrir dans le navigateur » en dernier recours.
 library;
 
 import 'dart:async';
 
-import 'package:file_picker/file_picker.dart';
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -133,17 +134,27 @@ class _EspaceWebScreenState extends State<EspaceWebScreen> {
     if (controleur.platform is AndroidWebViewController) {
       final android = controleur.platform as AndroidWebViewController;
       // ⭐ Uploads DEPUIS l'espace encapsulé (photos, documents) :
-      // branchement du sélecteur de fichiers natif sur file_picker.
+      // branchement du sélecteur de fichiers natif sur file_selector.
       android.setOnShowFileSelector((params) async {
+        final multiple = params.mode == FileSelectorMode.openMultiple;
+        debugPrint('[espace_web] File chooser demandé (multiple=$multiple)');
         try {
-          final resultat = await FilePicker.platform.pickFiles(
-            type: FileType.any,
-            // webview_flutter_android ≥ 4.14 : la sélection multiple se lit
-            // dans `mode` (FileSelectorMode.openMultiple) — le getter
-            // `allowMultipleSelection` n'existe plus.
-            allowMultiple: params.mode == FileSelectorMode.openMultiple,
-          );
-          return resultat?.paths.whereType<String>().toList() ?? <String>[];
+          // ⭐ V2.23 — file_selector (recommandation officielle de l'équipe
+          // Flutter pour setOnShowFileSelector, cf. flutter/flutter#118836) :
+          // implémentation Android NATIVE (file_selector_android) avec son
+          // propreActivityResult — l'ancien file_picker lançait une seconde
+          // activity en course avec le file chooser du WebView : la Future
+          // ne se résolvait jamais, le sélecteur restait muet dans tous les
+          // modules du back-office (le navigateur, lui, fonctionnait).
+          if (multiple) {
+            final fichiers = await openFiles();
+            final chemins = fichiers.map((f) => f.path).toList();
+            debugPrint('[espace_web] ${chemins.length} fichier(s) choisi(s)');
+            return chemins;
+          }
+          final fichier = await openFile();
+          debugPrint('[espace_web] Sélection : ${fichier?.path ?? "annulée"}');
+          return fichier != null ? [fichier.path] : <String>[];
         } catch (e) {
           // ⭐ V2.18.8 — plus d'échec INVISIBLE : l'erreur du sélecteur est
           // tracée (flutter run / adb logcat) au lieu d'un retour muet.
