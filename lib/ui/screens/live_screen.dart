@@ -285,7 +285,12 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
       case LiveViewerMode.daily:
         return _vueDaily();
       case LiveViewerMode.eteint:
-        return _vueEteinte(etat);
+        // ⭐ V2.23 — un live SCHEDULED ouvre l'écran « Live programmé »
+        // (compte à rebours), copie du viewer web — plus d'écran « éteint »
+        // générique quand on touche la bande d'un live à venir.
+        return (etat.live?.status ?? '') == 'SCHEDULED'
+            ? _vueProgramme(etat)
+            : _vueEteinte(etat);
       case LiveViewerMode.erreur:
         return _vueErreur(etat);
     }
@@ -425,7 +430,10 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                 size: 44, color: AppColors.texteEteint),
             const SizedBox(height: 10),
             Text(
-              etat.raison ?? 'Le direct est terminé ou pas encore commencé.',
+              // ⭐ V2.23 — mêmes libellés que l'écran ENDED du viewer web.
+              etat.raison ??
+                  'Ce live est terminé — le replay sera disponible '
+                      'prochainement.',
               textAlign: TextAlign.center,
               style: const TextStyle(
                   color: AppColors.texteSecondaire, fontSize: 13.5),
@@ -445,6 +453,86 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  /// ⭐ V2.23 — ÉCRAN « LIVE PROGRAMMÉ » — copie conforme de l'écran
+  /// SCHEDULED du viewer web (live-viewer-client.tsx) : fond violet→nuit,
+  /// miniature en voile 30 %, icône calendrier or, kicker « LIVE
+  /// PROGRAMMÉ », date FR complète, compte à rebours or/violet rafraîchi
+  /// chaque seconde. Le fidèle est prévenu par notification (push V2.22)
+  /// — équivalent mobile de la « pré-inscription » web.
+  Widget _vueProgramme(LiveViewerState etat) {
+    final live = etat.live;
+    final date = live?.scheduledAt;
+    final miniature = live?.thumbnailUrl ?? '';
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // from-[#2A0E3D] to-[#1A0826] — même dégradé que le web.
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFF2A0E3D), Color(0xFF1A0826)],
+            ),
+          ),
+        ),
+        if (miniature.isNotEmpty)
+          Opacity(
+            opacity: 0.30,
+            child: Image.network(
+              miniature,
+              fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+            ),
+          ),
+        Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.calendar_month,
+                    size: 44, color: AppColors.or),
+                const SizedBox(height: 10),
+                const Text(
+                  'LIVE PROGRAMMÉ',
+                  style: TextStyle(
+                    fontSize: 11,
+                    letterSpacing: 4,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.or,
+                  ),
+                ),
+                if (date != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _dateFr(date),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: AppColors.texte,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                _CompteAReboursPill(programmeLe: date),
+                const SizedBox(height: 10),
+                const Text(
+                  'Revenez à l\'heure du direct — vous serez prévenu '
+                  'par notification.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                      color: AppColors.texteSecondaire, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -916,3 +1004,98 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
     );
   }
 }
+
+// ═══════════════════════════════════════════════════════════════════
+//  ⭐ V2.23 — COMPTE À REBOURS « LIVE PROGRAMMÉ » — même pastille que le
+//  viewer web (bg or #C9A227, texte violet #1E0F2B, horloge), rafraîchie
+//  chaque seconde ; « À venir » quand la date est dépassée.
+// ═══════════════════════════════════════════════════════════════════
+
+class _CompteAReboursPill extends StatefulWidget {
+  final DateTime? programmeLe;
+
+  const _CompteAReboursPill({this.programmeLe});
+
+  @override
+  State<_CompteAReboursPill> createState() => _CompteAReboursPillState();
+}
+
+class _CompteAReboursPillState extends State<_CompteAReboursPill> {
+  Timer? _chrono;
+
+  @override
+  void initState() {
+    super.initState();
+    _chrono = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant _CompteAReboursPill old) {
+    super.didUpdateWidget(old);
+    if (widget.programmeLe != old.programmeLe && mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _chrono?.cancel();
+    super.dispose();
+  }
+
+  String get _texte {
+    final cible = widget.programmeLe;
+    if (cible == null) return 'À venir';
+    final diff = cible.difference(DateTime.now());
+    if (diff.isNegative) return 'À venir';
+    final jours = diff.inDays;
+    final heures = diff.inHours % 24;
+    final minutes = diff.inMinutes % 60;
+    final secondes = diff.inSeconds % 60;
+    // Format héros web : « 2j 5h » / « 5h 12min » / « 48min » ; sous la
+    // minute, les secondes rendent l'attente lisible.
+    if (jours > 0) return '$jours j $heures h';
+    if (heures > 0) return '$heures h $minutes min';
+    if (minutes > 0) return '$minutes min';
+    return '${secondes}s';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+      decoration: BoxDecoration(
+        color: const Color(0xFFC9A227),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.schedule, size: 15, color: Color(0xFF1E0F2B)),
+          const SizedBox(width: 6),
+          Text(
+            _texte,
+            style: const TextStyle(
+              color: Color(0xFF1E0F2B),
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Date FR complète du viewer web : « vendredi 5 décembre à 19:30 ».
+const _joursFr = [
+  'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche',
+];
+const _moisFr = [
+  'janvier', 'février', 'mars', 'avril', 'mai', 'juin',
+  'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre',
+];
+
+String _dateFr(DateTime d) =>
+    '${_joursFr[d.weekday - 1]} ${d.day} ${_moisFr[d.month - 1]} '
+    'à ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';

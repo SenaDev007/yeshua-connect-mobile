@@ -397,10 +397,306 @@ class _TexteDefilantState extends State<_TexteDefilant>
 }
 
 // ═══════════════════════════════════════════════════════════════════
-//  BANDE DÉFILANTE « LIVE PROGRAMMÉ » (⭐ V2.22 — parité avec la bande du
-//  site) : quand aucun direct n'est en cours, le prochain live programé
-//  défile en doré ; un appui ouvre la page du live (publique).
+//  BANDES « LIVE » — ⭐ V2.23 : palette STRICTEMENT celle du héros de la
+//  landing web (components/live/upcoming-live-float.tsx), retour pasteur :
+//  « respecte rigoureusement la même palette de couleurs et le même
+//  style ». Carte sombre #1A0826 à liseré or #C9A227/30, halo pulsant
+//  VERT (en cours) ou ROUGE (programmé), badge animé (livePulse /
+//  badgeSlide), pastille d'état + pastille d'action (« Rejoindre » vert /
+//  compte à rebours or). Les deux états sont désormais aussi distincts
+//  que sur le site — fini le doré-sur-crème illisible.
 // ═══════════════════════════════════════════════════════════════════
+
+/// Couleurs EXACTES du héros web (équivalents Tailwind : green-600/500/400,
+/// red-600/500/400, carte #1A0826, or #C9A227, violet #1E0F2B).
+const _kHeroVert = Color(0xFF16A34A); // green-600 — badge & action « Rejoindre »
+const _kHeroVertHalo = Color(0xFF22C55E); // green-500 — halo & point pulsant
+const _kHeroVertTexte = Color(0xFF4ADE80); // green-400 — texte de pastille
+const _kHeroRouge = Color(0xFFDC2626); // red-600 — badge programmé
+const _kHeroRougeHalo = Color(0xFFEF4444); // red-500 — liseré de pastille
+const _kHeroRougeTexte = Color(0xFFF87171); // red-400 — texte de pastille
+const _kHeroCarte = Color(0xFF1A0826); // fond de carte du héros
+const _kHeroOr = Color(0xFFC9A227); // action « compte à rebours » + liseré carte
+const _kHeroViolet = Color(0xFF1E0F2B); // texte sur l'or
+
+/// Bande « live » commune aux deux états — réplique Flutter de la carte du
+/// héros web : halo pulsant `livePulse 2 s` (opacité 0.5→0.9), badge Radio
+/// (pulse si en cours, `badgeSlide 3 s` ±6 px si programmé), pastille
+/// d'état, titre défilant, pastille d'action. Le clic ouvre la page du
+/// live `/app/live/[id]`, exactement comme le `Link → /live/[id]` du web.
+class _BandeLiveHero extends StatefulWidget {
+  const _BandeLiveHero({
+    required this.enCours,
+    required this.titreDefilant,
+    required this.onOuverture,
+    this.programmeLe,
+  });
+
+  /// true = « EN COURS » (vert) ; false = « LIVE À VENIR » (rouge).
+  final bool enCours;
+  final String titreDefilant;
+  final VoidCallback onOuverture;
+  final DateTime? programmeLe;
+
+  @override
+  State<_BandeLiveHero> createState() => _BandeLiveHeroState();
+}
+
+class _BandeLiveHeroState extends State<_BandeLiveHero>
+    with SingleTickerProviderStateMixin {
+  // livePulse (web : 2 s ease-in-out, opacity 0.5→0.9, scale 1→1.06).
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2000),
+  )..repeat(reverse: true);
+
+  // badgeSlide (web : 3 s — 0 → +6 px → −6 px → 0).
+  late final AnimationController _slide = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 3000),
+  )..repeat();
+
+  late final Animation<double> _slideX = TweenSequence<double>([
+    TweenSequenceItem(
+        tween: Tween(begin: 0.0, end: 6.0)
+            .chain(CurveTween(curve: Curves.easeInOut)),
+        weight: 25),
+    TweenSequenceItem(
+        tween: Tween(begin: 6.0, end: -6.0)
+            .chain(CurveTween(curve: Curves.easeInOut)),
+        weight: 50),
+    TweenSequenceItem(
+        tween: Tween(begin: -6.0, end: 0.0)
+            .chain(CurveTween(curve: Curves.easeInOut)),
+        weight: 25),
+  ]).animate(_slide);
+
+  // Compte à rebours 1 s (état « programmé », comme le héros web).
+  Timer? _chrono;
+  String _compteARebours = '';
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.enCours) {
+      _majCompteARebours();
+      _chrono = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) _majCompteARebours();
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _BandeLiveHero old) {
+    super.didUpdateWidget(old);
+    if (widget.programmeLe != old.programmeLe) _majCompteARebours();
+  }
+
+  @override
+  void dispose() {
+    _chrono?.cancel();
+    _pulse.dispose();
+    _slide.dispose();
+    super.dispose();
+  }
+
+  // Format EXACT du héros web : « 2j 5h » / « 5h 12min » / « 48min » /
+  // « À venir » quand la date est dépassée.
+  void _majCompteARebours() {
+    final cible = widget.programmeLe;
+    if (cible == null) {
+      _compteARebours = '';
+      return;
+    }
+    final diff = cible.difference(DateTime.now());
+    if (diff.isNegative) {
+      _compteARebours = 'À venir';
+    } else {
+      final jours = diff.inDays;
+      final heures = diff.inHours % 24;
+      final minutes = diff.inMinutes % 60;
+      if (jours > 0) {
+        _compteARebours = '$jours j $heures h';
+      } else if (heures > 0) {
+        _compteARebours = '$heures h $minutes min';
+      } else {
+        _compteARebours = '$minutes min';
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final halo = widget.enCours ? _kHeroVertHalo : _kHeroRougeHalo;
+    final badge = widget.enCours ? _kHeroVert : _kHeroRouge;
+    final texteEtat =
+        widget.enCours ? _kHeroVertTexte : _kHeroRougeTexte;
+
+    return GestureDetector(
+      onTap: widget.onOuverture,
+      child: AnimatedBuilder(
+        animation: Listenable.merge([_pulse, _slide]),
+        builder: (context, _) {
+          final t = _pulse.value; // 0→1 (reverse) — courbe livePulse
+          final opaciteHalo =
+              (widget.enCours ? 0.40 : 0.30) * (0.5 + 0.5 * t) / 0.9;
+          return Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              // bg-[#1A0826]/80 — carte sombre du héros (jamais crème).
+              color: _kHeroCarte.withValues(alpha: 0.85),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                  color: _kHeroOr.withValues(alpha: 0.30)), // border-[#C9A227]/30
+              // Halo pulsatile (livePulse) : vert si en cours, rouge sinon.
+              boxShadow: [
+                BoxShadow(
+                  color: halo.withValues(alpha: opaciteHalo.clamp(0.0, 1.0)),
+                  blurRadius: 16,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                // Badge 30 px animé : pulse (en cours) / slide (programmé).
+                Transform.translate(
+                  offset: Offset(widget.enCours ? 0 : _slideX.value, 0),
+                  child: Opacity(
+                    opacity: widget.enCours ? 0.5 + 0.5 * t : 1,
+                    child: Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: badge,
+                        boxShadow: widget.enCours
+                            ? [
+                                BoxShadow(
+                                  color: halo
+                                      .withValues(alpha: 0.6 * (0.5 + 0.5 * t)),
+                                  blurRadius: 10,
+                                  spreadRadius: 1,
+                                ),
+                              ]
+                            : null,
+                      ),
+                      child: const Icon(Icons.wifi_tethering,
+                          size: 17, color: Colors.white),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 9),
+                // Pastille d'état (pill) — mêmes couleurs que le web.
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: badge.withValues(alpha: 0.20),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: halo.withValues(alpha: 0.30)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (widget.enCours)
+                        // Point vert pulsant (animate-pulse du web).
+                        Opacity(
+                          opacity: 0.5 + 0.5 * t,
+                          child: Container(
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: _kHeroVertHalo,
+                            ),
+                          ),
+                        )
+                      else
+                        Icon(Icons.wifi_tethering,
+                            size: 10, color: texteEtat),
+                      const SizedBox(width: 4),
+                      Text(
+                        widget.enCours ? 'EN COURS' : 'LIVE À VENIR',
+                        style: TextStyle(
+                          color: texteEtat,
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.1,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: _TexteDefilant(
+                    texte: widget.titreDefilant,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 9),
+                // Pastille d'action : « Rejoindre » (vert) / compte à
+                // rebours (or) — exactement le pied de la carte web.
+                if (widget.enCours)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: _kHeroVert,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.play_arrow, size: 13, color: Colors.white),
+                        SizedBox(width: 4),
+                        Text('Rejoindre',
+                            style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800)),
+                      ],
+                    ),
+                  )
+                else
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: _kHeroOr,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.schedule,
+                            size: 13, color: _kHeroViolet),
+                        const SizedBox(width: 4),
+                        Text(
+                          _compteARebours.isEmpty
+                              ? 'À venir'
+                              : _compteARebours,
+                          style: const TextStyle(
+                              color: _kHeroViolet,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        },
+      ),
+    );
+  }
+}
 
 class _BandeauLiveAVenir extends StatelessWidget {
   final LiveAVenirModele live;
@@ -416,40 +712,20 @@ class _BandeauLiveAVenir extends StatelessWidget {
     final qui = live.nomServiteur.isNotEmpty ? '${live.nomServiteur} : ' : '';
     final quandTexte = quand.isNotEmpty ? ' — $quand' : '';
     final texte =
-        'LIVE PROGRAMMÉ — $qui${live.titre}$quandTexte — Touchez pour être prêt à rejoindre';
-    return GestureDetector(
-      onTap: () => context.push('/app/live/${live.id}'),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-        decoration: BoxDecoration(
-          color: AppColors.or.withValues(alpha: 0.10),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppColors.or.withValues(alpha: 0.55)),
-        ),
-        child: Row(
-          children: [
-            const Icon(Icons.event, size: 16, color: AppColors.or),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _TexteDefilant(
-                texte: texte,
-                style: const TextStyle(
-                  color: AppColors.orPastel,
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-            const Icon(Icons.chevron_right, color: AppColors.or),
-          ],
-        ),
-      ),
+        '$qui${live.titre}$quandTexte — Touchez pour être prêt à rejoindre';
+    return _BandeLiveHero(
+      enCours: false,
+      programmeLe: date,
+      titreDefilant: texte,
+      onOuverture: () => context.push('/app/live/${live.id}'),
     );
   }
 }
 
 // ═══════════════════════════════════════════════════════════════════
-//  BANDEAU LIVE EN COURS
+//  BANDEAU LIVE EN COURS — variante VERTE du héros web (badge green-600
+//  pulsant, pastille « EN COURS », action « Rejoindre ») ; le clic ouvre
+//  la page DU live (/app/live/[id]), comme le Link web vers /live/[id].
 // ═══════════════════════════════════════════════════════════════════
 
 class _BandeauLive extends StatelessWidget {
@@ -459,77 +735,10 @@ class _BandeauLive extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: () => context.push('/app/live'),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-              colors: [Color(0xFF7A1025), AppColors.pourpre]),
-          borderRadius: BorderRadius.circular(14),
-          border:
-              Border.all(color: const Color(0xFFE5484D).withValues(alpha: 0.5)),
-          // ⭐ V2.17 — halo braise : le bandeau LIVE éclaire la page.
-          boxShadow: [
-            BoxShadow(
-              color: const Color(0xFFE5484D).withValues(alpha: 0.25),
-              blurRadius: 14,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Row(
-          children: [
-            // ⭐ V2.17 — POINT DE FLAMME pulsant (éclat orangé + halo),
-            //    à la place de l'icône plate : « le direct est en feu ».
-            Container(
-              width: 11,
-              height: 11,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: AppColors.flammeVive,
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.flammeVive.withValues(alpha: 0.85),
-                    blurRadius: 10,
-                    spreadRadius: 1.5,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'EN DIRECT MAINTENANT',
-                    style: TextStyle(
-                      color: Color(0xFFFFD9B8),
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1.4,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  // ⭐ V2.22 — BANDE DÉFILANTE : le titre défile en boucle
-                  // (demande du pasteur, parité avec la bande du site).
-                  _TexteDefilant(
-                    texte:
-                        '${live.titre} — Touchez pour rejoindre le direct',
-                    style: const TextStyle(
-                      color: AppColors.orPastel,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const Icon(Icons.chevron_right, color: Color(0xFFFFD9B8)),
-          ],
-        ),
-      ),
+    return _BandeLiveHero(
+      enCours: true,
+      titreDefilant: '${live.titre} — Touchez pour rejoindre le direct',
+      onOuverture: () => context.push('/app/live/${live.id}'),
     );
   }
 }
