@@ -691,7 +691,8 @@ class _BandeLiveHeroState extends State<_BandeLiveHero>
                   ),
               ],
             ),
-          ),
+          ); // ⚠️ fix V2.25 : « ; » et non « , » — return Container(...) est une
+             // instruction return dans le builder, pas un élément de liste
         },
       ),
     );
