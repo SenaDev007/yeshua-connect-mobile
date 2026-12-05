@@ -423,12 +423,33 @@ class _ImageFondHero extends StatelessWidget {
       );
     }
     if (image == null) return const SizedBox.shrink();
-    return ColorFiltered(
-      colorFilter: ColorFilter.mode(
-        AppColors.nuit.withValues(alpha: 0.72),
-        BlendMode.darken,
-      ),
-      child: image,
+    // ⭐ FIX V2.27 — voilé IDENTIQUE AU WEB : dégradé diagonal pourpre
+    // impérial #2A0E3D/90 → /80 → violet nuit #1A0826/90 (globals.css du
+    // web : `bg-gradient-to-br from-primary-deep/90 via-primary-deep/80
+    // to-noir-vert/90 mix-blend-multiply` sur le héros landing).
+    // L'ancien ColorFilter(nuit 0.72, darken) ÉCRASAIT l'image sous un
+    // voile noir uniforme : effet « flou/sombre » du haut de la page
+    // d'accueil (visible seulement depuis V2.26, les data-URLs du héros
+    // étant désormais rendues), qui s'effaçait au scroll avec la bannière.
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        image,
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color(0xE62A0E3D), // #2A0E3D @ 90 %
+                Color(0xCC2A0E3D), // #2A0E3D @ 80 %
+                Color(0xE61A0826), // #1A0826 @ 90 %
+              ],
+              stops: [0.0, 0.5, 1.0],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

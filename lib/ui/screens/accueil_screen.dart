@@ -254,7 +254,7 @@ class _BandeauBoutonsHero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final principal =
-        hero.ctaLabel.isNotEmpty ? hero.ctaLabel : 'Yeshua Connect';
+        hero.ctaLabel.isNotEmpty ? hero.ctaLabel : 'Messagerie';
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 26, 14, 14),
       decoration: BoxDecoration(
@@ -382,7 +382,15 @@ class _TexteDefilantState extends State<_TexteDefilant>
               // -largeurTexte (queue du texte sortie à gauche) — le texte
               // complet traverse l'écran, sans jamais s'arrêter.
               final x = vmax - _controleur!.value * piste;
-              return Align(
+              // ⭐ FIX V2.27 — OverflowBox : le Text reçoit sa LARGEUR
+              // INTRINSÈQUE (jamais limitée à la zone visible). Sans lui,
+              // les contraintes du parent coupaient le texte à la largeur
+              // de la bande : l'annonce du live à venir défilait TRONQUÉE
+              // (seuls les premiers mots passaient, la suite n'était jamais
+              // montrée). ClipRect (au-dessus) garde le rôle de masque.
+              return OverflowBox(
+                maxWidth: double.infinity,
+                maxHeight: double.infinity,
                 alignment: Alignment.centerLeft,
                 child: Transform.translate(
                   offset: Offset(x, 0),
@@ -918,7 +926,7 @@ class _GrilleSections extends StatelessWidget {
         route: '/app/contribuer',
       ),
       const _TuileSection(
-        titre: 'Yeshua Connect',
+        titre: 'Messagerie',
         sousTitre: 'La communauté, les canaux, les appels',
         icone: Icons.forum_outlined,
         route: '/app/connect',

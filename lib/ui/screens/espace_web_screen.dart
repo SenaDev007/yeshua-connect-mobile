@@ -68,6 +68,26 @@ List<XTypeGroup> _groupesDeAccept(List<String> accept) {
   return groupes;
 }
 
+/// ⭐ V2.27 — CONVERTIT un chemin du sélecteur en URI que Chromium peut
+/// lire. webview_flutter_android passe chaque chemin DANS `Uri.parse`
+/// (WebChromeClientProxyApi.java : `filePaths[i] = Uri.parse(value.get(i))`)
+/// puis le transmet au WebContents : un chemin absolu NU (`/data/…/x.jpg`
+/// — c'est ce que file_selector_android retourne, `FileUtils.java` :
+/// `outputFile.getPath()`) produit un URI SANS SCHÉMA que Chromium refuse →
+/// L'UPLOAD ÉCHOUAIT EN SILENCE dans tous les modules du back-office,
+/// alors que le sélecteur s'ouvrait et que le fichier semblait choisi.
+/// Un vrai URI `file://` (ou content://) est accepté.
+String _uriVersWebview(String chemin) {
+  final c = chemin.trim();
+  if (c.startsWith('file://') ||
+      c.startsWith('content://') ||
+      c.startsWith('http://') ||
+      c.startsWith('https://')) {
+    return c;
+  }
+  return 'file://$c';
+}
+
 /// Paramètres transportés par go_router (extra) vers EspaceWebScreen.
 class EspaceWebParams {
   final String titre;
@@ -181,14 +201,17 @@ class _EspaceWebScreenState extends State<EspaceWebScreen> {
           final groupes = _groupesDeAccept(accept);
           if (multiple) {
             final fichiers = await openFiles(acceptedTypeGroups: groupes);
-            final chemins = fichiers.map((f) => f.path).toList();
+            // ⭐ V2.27 — file:// PRÉFIXÉ (voir _uriVersWebview) : sans
+            // schéma, Chromium refuse le fichier et l'upload échoue en
+            // silence — la vraie cause des uploads morts du back-office.
+            final chemins = fichiers.map((f) => _uriVersWebview(f.path)).toList();
             debugPrint('[espace_web] ${chemins.length} fichier(s) choisi(s)');
             return chemins;
           }
           final fichier = await openFile(acceptedTypeGroups: groupes);
           debugPrint(
               '[espace_web] Sélection : ${fichier?.path ?? "annulée"}');
-          return fichier != null ? [fichier.path] : <String>[];
+          return fichier != null ? [_uriVersWebview(fichier.path)] : <String>[];
         } catch (e) {
           // ⭐ V2.18.8/V2.26 — plus d'échec INVISIBLE : l'erreur est tracée
           // ET montrée au pasteur (Snackbar) — un sélecteur muet (fichier

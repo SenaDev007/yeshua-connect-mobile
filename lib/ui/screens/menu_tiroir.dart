@@ -356,7 +356,7 @@ class _MenuTiroirState extends ConsumerState<MenuTiroir> {
                       const _GroupeMenu(label: 'COMMUNAUTÉ'),
                       _ItemMenu(
                         icone: Icons.forum_outlined,
-                        libelle: 'Yeshua Connect',
+                        libelle: 'Messagerie',
                         // ⭐ V2.4 — s'allume UNIQUEMENT quand on est dans la
                         // communauté (avant : accent doré permanent qui
                         // semblait être une sélection par défaut).

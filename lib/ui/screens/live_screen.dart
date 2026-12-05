@@ -21,6 +21,7 @@ import 'package:video_player/video_player.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
+import '../../data/api/api_client.dart';
 import '../../data/models/live_model.dart';
 import '../../data/repositories/live_repository.dart';
 import '../../state/auth_controller.dart';
@@ -221,9 +222,19 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
   // ═════════════════════════════════════════════════════════════════
 
   Widget _corps(LiveViewerState etat) {
+    final programme =
+        etat.mode == LiveViewerMode.eteint && (etat.live?.status ?? '') == 'SCHEDULED';
     return Column(
       children: [
-        _zoneVideo(etat),
+        // ⭐ FIX V2.27 — PARITÉ WEB : à l'état « LIVE PROGRAMMÉ », la zone
+        // d'attente est au format 16/9 comme la vidéo du viewer web — le
+        // reste de l'écran (en-tête, réactions, CHAT) reste visible
+        // dessous. Avant : le Stack plein du _vueProgramme absorbait tout
+        // le corps, la zone de notification et le chat étaient invisibles.
+        if (programme)
+          AspectRatio(aspectRatio: 16 / 9, child: _vueProgramme(etat))
+        else
+          _zoneVideo(etat),
         _enteteLive(etat),
         _rangeeReactions(),
         _zoneChat(etat),
@@ -546,11 +557,29 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
           Opacity(
             opacity: 0.30,
             child: Image.network(
-              miniature,
+              resoudreUrl(miniature),
               fit: BoxFit.cover,
               errorBuilder: (_, __, ___) => const SizedBox.shrink(),
             ),
           ),
+        // ⭐ FIX V2.27 — dégradé vertical PAR-DESSUS la miniature, exact
+        // web (`bg-gradient-to-t from-[#2A0E3D] via-[#2A0E3D]/60
+        // to-[#2A0E3D]/40`) : le bas reste lisible pour le compte à
+        // rebours et les actions.
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.bottomCenter,
+              end: Alignment.topCenter,
+              colors: [
+                Color(0xFF2A0E3D),
+                Color(0x992A0E3D), // /60
+                Color(0x662A0E3D), // /40
+              ],
+              stops: [0.0, 0.5, 1.0],
+            ),
+          ),
+        ),
         Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(20),
@@ -591,11 +620,200 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                   style: TextStyle(
                       color: AppColors.texteSecondaire, fontSize: 12),
                 ),
+                // ⭐ FIX V2.27 — PRÉ-INSCRIPTION (parité web : bouton
+                // « Pré-inscription → » → LiveJoinModal) : le fidèle
+                // s'inscrit au live (membre compté, nom pour le chat).
+                const SizedBox(height: 6),
+                TextButton.icon(
+                  onPressed: live == null
+                      ? null
+                      : () => unawaited(_ouvrirPreInscription(live)),
+                  icon: const Icon(Icons.person_add_alt_1,
+                      size: 16, color: AppColors.or),
+                  label: const Text(
+                    'Pré-inscription →',
+                    style: TextStyle(
+                      color: AppColors.or,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
         ),
       ],
+    );
+  }
+
+  /// ⭐ V2.27 — PRÉ-INSCRIPTION au live (parité web LiveJoinModal mode
+  /// « quick ») : bottom sheet avec le prénom → POST /api/live-members/
+  /// register {sessionId, firstName, lastName:null, country:null,
+  /// city:null, contact:null} (route publique — testée). Le fidèle est
+  /// membre du live comme sur le site ; l'inscription est mémorisée par
+  /// live pour ne pas re-demander, et le prénom devient le nom du chat.
+  Future<void> _ouvrirPreInscription(LiveStreamModel live) async {
+    final prefs = await SharedPreferences.getInstance();
+    final dejaInscrit = prefs.getBool('yc_live_inscrit_${live.id}') ?? false;
+    final sessionId =
+        _idAnonyme ?? 'anon-${DateTime.now().millisecondsSinceEpoch}';
+    final nomConnecte = ref.read(authProvider).user?.name ?? '';
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.pourpre,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (sheetContext) {
+        final controleurNom =
+            TextEditingController(text: nomConnecte.isNotEmpty ? nomConnecte : '');
+        bool enCours = false;
+        String? erreur;
+        bool ok = dejaInscrit;
+        return StatefulBuilder(
+          builder: (sheetContext, setSheetState) {
+            Future<void> inscrire() async {
+              final prenom = controleurNom.text.trim();
+              if (prenom.isEmpty || enCours) return;
+              setSheetState(() {
+                enCours = true;
+                erreur = null;
+              });
+              try {
+                await ApiClient.instance.dio.post(
+                  '/api/live-members/register',
+                  data: <String, dynamic>{
+                    'sessionId': sessionId,
+                    'firstName': prenom,
+                    'lastName': null,
+                    'country': null,
+                    'city': null,
+                    'contact': null,
+                  },
+                );
+                await prefs.setBool('yc_live_inscrit_${live.id}', true);
+                setSheetState(() {
+                  enCours = false;
+                  ok = true;
+                });
+              } catch (e) {
+                setSheetState(() {
+                  enCours = false;
+                  erreur = 'Inscription impossible — vérifiez internet.';
+                });
+              }
+            }
+
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                  20, 18, 20, 18 + MediaQuery.of(sheetContext).viewInsets.bottom),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.event_available,
+                          size: 18, color: AppColors.or),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          ok
+                              ? 'Inscription confirmée'
+                              : 'Pré-inscription — ${live.title}',
+                          maxLines: 2,
+                          style: const TextStyle(
+                            color: AppColors.texte,
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  if (ok) ...[
+                    const Icon(Icons.check_circle_outline,
+                        size: 40, color: AppColors.succes),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Vous êtes inscrit(e) au direct. Vous serez prévenu(e) '
+                      'par notification à l\'heure du démarrage.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                          color: AppColors.texteSecondaire, fontSize: 12.5),
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.or,
+                        foregroundColor: AppColors.nuit,
+                      ),
+                      onPressed: () => Navigator.of(sheetContext).pop(),
+                      icon: const Icon(Icons.done, size: 17),
+                      label: const Text('C\'est noté'),
+                    ),
+                  ] else ...[
+                    TextField(
+                      controller: controleurNom,
+                      maxLength: 40,
+                      style: const TextStyle(color: AppColors.texte),
+                      decoration: InputDecoration(
+                        labelText: 'Votre prénom',
+                        labelStyle:
+                            const TextStyle(color: AppColors.texteSecondaire),
+                        prefixIcon: const Icon(Icons.person_outline,
+                            size: 18, color: AppColors.orPastel),
+                        filled: true,
+                        fillColor: AppColors.nuit.withValues(alpha: 0.55),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(
+                              color: AppColors.or.withValues(alpha: 0.4)),
+                        ),
+                      ),
+                      onSubmitted: (_) => inscrire(),
+                    ),
+                    if (erreur != null) ...[
+                      const SizedBox(height: 8),
+                      Text(erreur!,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                              color: AppColors.danger, fontSize: 12)),
+                    ],
+                    const SizedBox(height: 12),
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.or,
+                        foregroundColor: AppColors.nuit,
+                      ),
+                      onPressed: enCours ? null : inscrire,
+                      icon: enCours
+                          ? const SizedBox(
+                              width: 15,
+                              height: 15,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2, color: AppColors.nuit))
+                          : const Icon(Icons.check, size: 17),
+                      label: const Text('S\'inscrire au live'),
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Comme sur le site : votre prénom servira de nom dans '
+                      'le chat du direct.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                          color: AppColors.texteEteint, fontSize: 11),
+                    ),
+                  ],
+                ],
+              ),
+            );
+          },
+        );
+      },
     );
   }
 
