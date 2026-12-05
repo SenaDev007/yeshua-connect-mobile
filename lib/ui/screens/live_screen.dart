@@ -795,6 +795,21 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
     );
   }
 
+  /// ⭐ V2.26 — liens « Regarder sur » du live (web L1333 : chips YouTube /
+  /// Facebook / TikTok sous la description), dans l'ordre du viewer web.
+  List<_LienPlateforme> _liensRegarder(LiveStreamModel? live) {
+    final liens = <_LienPlateforme>[];
+    void ajouter(String? url, String nom) {
+      final u = url?.trim() ?? '';
+      if (u.isNotEmpty) liens.add(_LienPlateforme(nom, u));
+    }
+
+    ajouter(live?.youtubeUrl, 'YouTube');
+    ajouter(live?.facebookUrl, 'Facebook');
+    ajouter(live?.tiktokUrl, 'TikTok');
+    return liens;
+  }
+
   Widget _chipPlateforme(_LienPlateforme lien) {
     return InkWell(
       borderRadius: BorderRadius.circular(12),
