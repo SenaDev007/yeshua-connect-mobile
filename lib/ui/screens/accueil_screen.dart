@@ -382,15 +382,18 @@ class _TexteDefilantState extends State<_TexteDefilant>
               // -largeurTexte (queue du texte sortie à gauche) — le texte
               // complet traverse l'écran, sans jamais s'arrêter.
               final x = vmax - _controleur!.value * piste;
-              // ⭐ FIX V2.27 — OverflowBox : le Text reçoit sa LARGEUR
-              // INTRINSÈQUE (jamais limitée à la zone visible). Sans lui,
-              // les contraintes du parent coupaient le texte à la largeur
-              // de la bande : l'annonce du live à venir défilait TRONQUÉE
-              // (seuls les premiers mots passaient, la suite n'était jamais
-              // montrée). ClipRect (au-dessus) garde le rôle de masque.
-              return OverflowBox(
-                maxWidth: double.infinity,
-                maxHeight: double.infinity,
+              // ⭐ FIX V2.27.1 — UnconstrainedBox horizontal : le Text
+              // reçoit sa LARGEUR INTRINSÈQUE (jamais coupé à la largeur
+              // de la bande — la troncature V2.26) SANS produire d'infini :
+              // l'OverflowBox V2.27 se taillait à constraints.biggest
+              // (hauteur non bornée d'un SliverToBoxAdapter) → « RenderCon-
+              // strainedOverflowBox object was given an infinite size » →
+              // crash de layout → SEULEMENT le hero restait affiché, tout
+              // le reste de la page d'accueil blanc en release. Ici le box
+              // se taille à la taille FINIE du texte (clampée au parent) et
+              // ClipRect (au-dessus) garde le rôle de masque.
+              return UnconstrainedBox(
+                constrainedAxis: Axis.horizontal,
                 alignment: Alignment.centerLeft,
                 child: Transform.translate(
                   offset: Offset(x, 0),
