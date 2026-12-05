@@ -271,9 +271,16 @@ class HeroEnTete extends StatelessWidget {
       width: double.infinity,
       decoration: const BoxDecoration(color: AppColors.pourpre),
       child: Stack(
-        // ⭐ V2.26 — expand : le SafeArea/texte REMPLIT la bannière comme
-        // avant (ancrage bas du texte conservé), l'image passe en fond.
-        fit: StackFit.expand,
+        // ⭐ FIX V2.26.1 — fit PAR DÉFAUT (loose) : le Stack se dimensionne
+        // sur son contenu (SafeArea/texte, ≥ minHeight) comme l'ancien
+        // Container→SafeArea. `StackFit.expand` FORÇAIT des contraintes
+        // TIGHTES sur les enfants ; dans un ListView/ScrollView (hauteur non
+        // bornée) ça produisait « BoxConstraints forces an infinite height »
+        // → crash de layout → TOUTES les pages de contenu grises/blanches
+        // (accueil, Afrika, Kongo, enseignements, témoignages, vidéos,
+        // louange, intercession, dispersés, annonces, rendez-vous…).
+        // Positioned.fill couvre la taille FINALE du Stack — l'image de fond
+        // remplit la bannière identiquement, data-URL incluse.
         children: [
           // ⭐ V2.26 — l'image de fond est TOUJOURS rendue, DATA-URL INCLUSE
           // (avant : `fond.startsWith('data:')` excluait explicitement les
