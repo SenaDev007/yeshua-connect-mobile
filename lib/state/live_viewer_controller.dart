@@ -10,7 +10,7 @@
 ///      viewers suivent automatiquement (bascule ≤ 12 s).
 ///   2. `GET /api/live/next` toutes les 3 s → pause persistée en base,
 ///      visible par TOUS les modes (comme les viewers YouTube du web).
-///   3. `GET /api/live/[id]/chat` toutes les 4 s → chat public (visiteurs
+///   3. `GET /api/live/[id]/chat` toutes les 2 s → chat public (visiteurs
 ///      anonymes autorisés — route sans auth, comme le web).
 ///   4. `POST /api/live/[id]/viewers` toutes les 25 s → heartbeat du
 ///      compteur RÉEL de viewers (fenêtre de fraîcheur 90 s).
@@ -141,7 +141,7 @@ class LiveViewerController extends StateNotifier<LiveViewerState> {
   // Timers ( mêmes périodes que le viewer web V3.22 ).
   Timer? _timerFlux;     // 12 s — mode / bascule de chaîne
   Timer? _timerEtat;     // 3 s  — pause / statut du live
-  Timer? _timerChat;     // 4 s  — chat public
+  Timer? _timerChat;     // 2 s  — chat public (parité web V2.26)
   Timer? _timerPresence; // 25 s — heartbeat viewers
 
   // Sessions média.
@@ -180,7 +180,8 @@ class LiveViewerController extends StateNotifier<LiveViewerState> {
 
     _timerFlux = Timer.periodic(const Duration(seconds: 12), (_) => _pollFlux());
     _timerEtat = Timer.periodic(const Duration(seconds: 3), (_) => _pollEtat());
-    _timerChat = Timer.periodic(const Duration(seconds: 4), (_) => _pollChat());
+    // ⭐ V2.26 — chat à 2 s : parité exacte avec le web (CHAT_POLL_INTERVAL).
+    _timerChat = Timer.periodic(const Duration(seconds: 2), (_) => _pollChat());
     _timerPresence =
         Timer.periodic(const Duration(seconds: 25), (_) => _pollPresence());
   }
@@ -244,7 +245,7 @@ class LiveViewerController extends StateNotifier<LiveViewerState> {
     }
   }
 
-  /// Chat public (4 s) — incrémental via `since`.
+  /// Chat public (2 s, parité web V2.26) — incrémental via `since`.
   Future<void> _pollChat() async {
     // ⭐ V2.11 — App en arrière-plan : tick silencieux (base Neon laissée
     // dormir — le direct reprend au retour au premier plan).

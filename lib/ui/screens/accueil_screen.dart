@@ -320,19 +320,30 @@ class _TexteDefilantState extends State<_TexteDefilant>
   AnimationController? _controleur;
   double _largeurTexte = 0;
 
-  // La vitesse s'adapte à la LONGUEUR du texte (~40 px/s) pour rester
-  // lisible quel que soit le message.
-  Duration get _duree {
-    if (_largeurTexte <= 0) return const Duration(seconds: 10);
-    return Duration(
-        milliseconds: (_largeurTexte / 40 * 1000).round().clamp(6000, 25000));
+  // ⭐ V2.26 — MARQUEE CONTINU, copie du CSS web `liveMarquee` :
+  // translateX(100%) → translateX(-100%), boucle linéaire infinie.
+  // Le texte ENTRE par la droite (hors écran) et sort à gauche — dès que
+  // sa queue quitte l'écran, sa tête ré-entre à droite : AUCUN temps mort
+  // (l'ancienne version partait du bord gauche puis restait vide
+  // ~10 s avant de reprendre, et le titre n'était jamais vu en entier).
+  // La vitesse s'adapte à la LONGUEUR du texte (~55 px/s) pour rester
+  // lisible quel que soit le message — le titre COMPLET défile toujours.
+  @override
+  void didUpdateWidget(covariant _TexteDefilant ancien) {
+    super.didUpdateWidget(ancien);
+    // Le texte a changé (nouveau live / nouvelle date) → mesure +
+    // redémarrage propre de l'animation avec la bonne durée.
+    if (ancien.texte != widget.texte) {
+      _controleur?.dispose();
+      _controleur = null;
+      setState(() => _largeurTexte = _mesurer());
+    }
   }
 
-  void _assurerControleur() {
-    if (_controleur == null) {
-      _controleur = AnimationController(vsync: this, duration: _duree)
-        ..repeat();
-    }
+  @override
+  void dispose() {
+    _controleur?.dispose();
+    super.dispose();
   }
 
   double _mesurer() {
@@ -344,42 +355,37 @@ class _TexteDefilantState extends State<_TexteDefilant>
   }
 
   @override
-  void didUpdateWidget(covariant _TexteDefilant ancien) {
-    super.didUpdateWidget(ancien);
-    // Le texte a changé (nouveau live / nouvelle date) → mesure + redémarrage
-    // propre de l'animation avec la bonne durée.
-    if (ancien.texte != widget.texte) {
-      _largeurTexte = _mesurer();
-      _controleur?.dispose();
-      _controleur = null;
-      _assurerControleur();
-    }
-  }
-
-  @override
-  void dispose() {
-    _controleur?.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     if (_controleur == null) {
       _largeurTexte = _mesurer();
-      _assurerControleur();
     }
     return ClipRect(
       child: LayoutBuilder(
         builder: (context, contraintes) {
-          // La « piste » : largeur du texte + un travers d'écran de garde.
-          final piste = _largeurTexte + contraintes.maxWidth + 60;
+          final vmax = contraintes.maxWidth;
+          // Distance totale : bord droit → bord gauche (style web).
+          final piste = vmax + _largeurTexte;
+          final duree = Duration(
+              milliseconds: (piste / 55 * 1000).round().clamp(8000, 60000));
+          // Le contrôleur est créé ici (la durée dépend des contraintes) ;
+          // un changement de largeur d'écran met juste à jour la durée.
+          if (_controleur == null) {
+            _controleur =
+                AnimationController(vsync: this, duration: duree)..repeat();
+          } else if (_controleur!.duration != duree) {
+            _controleur!.duration = duree;
+          }
           return AnimatedBuilder(
             animation: _controleur!,
             builder: (context, _) {
+              // x : de +vmax (texte entièrement à droite, invisible) à
+              // -largeurTexte (queue du texte sortie à gauche) — le texte
+              // complet traverse l'écran, sans jamais s'arrêter.
+              final x = vmax - _controleur!.value * piste;
               return Align(
                 alignment: Alignment.centerLeft,
                 child: Transform.translate(
-                  offset: Offset(-_controleur!.value * piste, 0),
+                  offset: Offset(x, 0),
                   child: Text(
                     widget.texte,
                     maxLines: 1,
@@ -706,14 +712,19 @@ class _BandeauLiveAVenir extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // ⭐ V2.26 — format EXACT de la LiveAnnouncementBar web :
+    // « {titre} — {serviteur} • {jour} à {heure} » + « (aujourd'hui) ».
     final date = live.programmeLe;
-    final quand = date != null
-        ? '${Formatters.jour(date)} à ${Formatters.heure(date)}'
-        : '';
-    final qui = live.nomServiteur.isNotEmpty ? '${live.nomServiteur} : ' : '';
-    final quandTexte = quand.isNotEmpty ? ' — $quand' : '';
-    final texte =
-        '$qui${live.titre}$quandTexte — Touchez pour être prêt à rejoindre';
+    final qui = live.nomServiteur.isNotEmpty ? ' — ${live.nomServiteur}' : '';
+    String quand = '';
+    if (date != null) {
+      final aujourdhui = date.year == DateTime.now().year &&
+          date.month == DateTime.now().month &&
+          date.day == DateTime.now().day;
+      quand =
+          ' • ${Formatters.jour(date)} à ${Formatters.heure(date)}${aujourdhui ? " (aujourd'hui)" : ""}';
+    }
+    final texte = '${live.titre}$qui$quand';
     return _BandeLiveHero(
       enCours: false,
       programmeLe: date,
@@ -736,9 +747,12 @@ class _BandeauLive extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // ⭐ V2.26 — format EXACT de la LiveAnnouncementBar web :
+    // « {titre} — {serviteur} est en direct maintenant ! »
+    final qui = live.nomServiteur.isNotEmpty ? live.nomServiteur : 'Le serviteur';
     return _BandeLiveHero(
       enCours: true,
-      titreDefilant: '${live.titre} — Touchez pour rejoindre le direct',
+      titreDefilant: '${live.titre} — $qui est en direct maintenant !',
       onOuverture: () => context.push('/app/live/${live.id}'),
     );
   }

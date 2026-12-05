@@ -14,7 +14,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:livekit_client/livekit_client.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../core/theme/app_colors.dart';
@@ -23,6 +25,8 @@ import '../../data/models/live_model.dart';
 import '../../data/repositories/live_repository.dart';
 import '../../state/auth_controller.dart';
 import '../../state/live_viewer_controller.dart';
+import '../widgets/avatar_widget.dart';
+import '../widgets/contenu_widgets.dart';
 
 class LiveScreen extends ConsumerStatefulWidget {
   const LiveScreen({super.key, this.liveId});
@@ -44,6 +48,9 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
   VideoPlayerController? _lecteurEcoute;
   Timer? _ticDuree;
   bool _sonCoupe = false;
+
+  // ⭐ V2.26 — description repliable (parité web : line-clamp 2 ↔ déplié).
+  bool _descriptionOuverte = false;
 
   // ⭐ V1.6 — PARITÉ WEB V3.39 : bouton J'aime persistant.
   // Compteur initial via GET /like, état « aimé » du viewer mémorisé
@@ -151,7 +158,9 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
     }
     if (idParam == null && _liveIdResolu == null) {
       final actif = ref.watch(liveActifProvider);
-      final live = actif.asData?.value;
+      // ⭐ V2.26 — valueOrNull : pendant le re-polling, la DERNIÈRE valeur
+      // reste visible (fini l'écran qui clignote à chaque cycle).
+      final live = actif.valueOrNull;
       if (live != null && live.estEnCours) {
         // après le build courant — setState pendant le build est interdit.
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -226,6 +235,21 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
   //  ZONE VIDÉO — mode décidé par l'arbitrage serveur V3.22
   // ═════════════════════════════════════════════════════════════════
 
+  /// ⭐ V2.26 — le flux vidéo EST-il affiché à l'écran ? (pour le badge de
+  /// durée et les fonds d'attente — parité des états avec le viewer web).
+  bool _fluxAffiche(LiveViewerState etat) {
+    switch (etat.mode) {
+      case LiveViewerMode.hls:
+        return etat.controleurHls != null;
+      case LiveViewerMode.webrtc:
+        return etat.pisteVideoLiveKit != null;
+      case LiveViewerMode.agora:
+        return etat.uidAgora != null;
+      default:
+        return false;
+    }
+  }
+
   Widget _zoneVideo(LiveViewerState etat) {
     return Stack(
       alignment: Alignment.center,
@@ -238,7 +262,31 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
         ),
         // ── Badges (au-dessus de la vidéo) ──
         Positioned(top: 8, left: 8, child: _badgeDirect(etat)),
-        Positioned(top: 8, right: 8, child: _badgeViewers(etat)),
+        // ⭐ V2.26 — badge durée top-centre (web : « EN DIRECT · h:mm:ss »
+        // rouge, « PAUSE · h:mm:ss » or) — visible dès que le flux s'affiche.
+        if (_fluxAffiche(etat) || etat.enPause)
+          Positioned(
+            top: 8,
+            left: 0,
+            right: 0,
+            child: Center(child: _badgeDuree(etat)),
+          ),
+        // ⭐ V2.26 — coin haut-droit : viewers + mode (web : compteur dans
+        // les contrôles + pill mode top-2 right-2).
+        Positioned(
+          top: 8,
+          right: 8,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              _badgeViewers(etat),
+              if (etat.mode != LiveViewerMode.chargement) ...[
+                const SizedBox(height: 4),
+                _badgeMode(etat),
+              ],
+            ],
+          ),
+        ),
         // ── Pause persistée : visible par TOUS les modes (comme YouTube) ──
         if (etat.enPause)
           Positioned.fill(
@@ -273,15 +321,21 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
   Widget _contenuVideo(LiveViewerState etat) {
     switch (etat.mode) {
       case LiveViewerMode.chargement:
-        return const Center(
-          child: CircularProgressIndicator(color: AppColors.or),
-        );
+        // ⭐ V2.26 — écran « Le live est en cours » avec MINIATURE en fond
+        // (web L1082) : radio rouge pulsante + connexion au direct.
+        return _AttenteLive(live: etat.live, demarrage: true);
       case LiveViewerMode.hls:
-        return _videoHls(etat);
+        return etat.controleurHls == null
+            ? _AttenteLive(live: etat.live, demarrage: false)
+            : _videoHls(etat);
       case LiveViewerMode.webrtc:
-        return _videoWebRtc(etat);
+        return etat.pisteVideoLiveKit == null
+            ? _AttenteLive(live: etat.live, demarrage: false)
+            : _videoWebRtc(etat);
       case LiveViewerMode.agora:
-        return _videoAgora(etat);
+        return etat.uidAgora == null
+            ? _AttenteLive(live: etat.live, demarrage: false)
+            : _videoAgora(etat);
       case LiveViewerMode.daily:
         return _vueDaily();
       case LiveViewerMode.eteint:
@@ -450,6 +504,15 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
               icon: const Icon(Icons.refresh, size: 16),
               label: const Text('Actualiser'),
             ),
+            const SizedBox(height: 10),
+            // ⭐ V2.26 — lien replay/accueil (web : liens « Vidéos » + «/»).
+            TextButton.icon(
+              style:
+                  TextButton.styleFrom(foregroundColor: AppColors.orPastel),
+              onPressed: () => context.go('/app'),
+              icon: const Icon(Icons.home_outlined, size: 16),
+              label: const Text('Retour à l\'accueil'),
+            ),
           ],
         ),
       ),
@@ -573,9 +636,11 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
   Widget _enteteLive(LiveViewerState etat) {
     final live = etat.live;
     final titre = live?.title ?? 'Direct';
-    final serviteur =
-        (live?.servantName ?? '').isNotEmpty ? live!.servantName : null;
-    final duree = live?.dureeSecondes ?? 0;
+    final serviteur = (live?.servantName ?? '').isNotEmpty
+        ? live!.servantName!
+        : 'Direct';
+    final portrait = resoudreUrl(live?.servantPortraitUrl);
+    final description = (live?.description ?? '').trim();
 
     return Container(
       width: double.infinity,
@@ -583,52 +648,185 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Titre (web : h1 text-lg md:text-xl font-bold).
+          Text(
+            titre,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+                color: AppColors.texte,
+                fontSize: 16.5,
+                fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 8),
+          // ⭐ V2.26 — BARRE CHAÎNE du viewer web : avatar rond bordé de
+          // l'accent, nom + « N spectateurs en direct », J'aime, Partager.
           Row(
             children: [
-              Expanded(
-                child: Text(
-                  titre,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      color: AppColors.texte,
-                      fontSize: 16.5,
-                      fontWeight: FontWeight.w800),
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                      color: AppColors.or.withValues(alpha: 0.6), width: 1.5),
+                ),
+                child: ClipOval(
+                  child: AvatarWidget(
+                    photoUrl: portrait.isNotEmpty ? portrait : null,
+                    name: serviteur,
+                    size: 38,
+                  ),
                 ),
               ),
-              const SizedBox(width: 8),
-              _badgeMode(etat),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      serviteur,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          color: AppColors.texte,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800),
+                    ),
+                    Text(
+                      '${etat.nbViewers} spectateurs en direct',
+                      style: const TextStyle(
+                          color: AppColors.texteSecondaire, fontSize: 11.5),
+                    ),
+                  ],
+                ),
+              ),
+              _boutonAime(),
+              const SizedBox(width: 6),
+              _boutonPartage(titre),
             ],
           ),
-          if (serviteur != null) ...[
-            const SizedBox(height: 3),
+          // ⭐ V2.26 — description repliable + « Regarder sur » (web).
+          if (description.isNotEmpty || _liensRegarder(live).isNotEmpty) ...[
+            const SizedBox(height: 8),
+            _carteDescription(etat, description),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// ⭐ V2.26 — bouton Partager (web : ShareButton) — lien du live public.
+  Widget _boutonPartage(String titre) {
+    return GestureDetector(
+      onTap: () async {
+        final liveId = _liveIdResolu;
+        if (liveId == null) return;
+        try {
+          await Share.share(
+              '🔴 $titre — regardez le direct du ministère : '
+              'https://www.mouvementchristlibere.com/live/$liveId');
+        } catch (_) {}
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.55),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.share, size: 12, color: Colors.white),
+            SizedBox(width: 4),
+            Text('Partager',
+                style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ── ⭐ V2.26 — DESCRIPTION REPLIABLE + « Regarder sur » (parité web) ──
+
+  Widget _carteDescription(LiveViewerState etat, String description) {
+    final liens = _liensRegarder(etat.live);
+    return GestureDetector(
+      onTap: description.isNotEmpty
+          ? () => setState(() => _descriptionOuverte = !_descriptionOuverte)
+          : null,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: AppColors.pourpreClair.withValues(alpha: 0.6),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: AppColors.bordure),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (description.isNotEmpty)
+              Text(
+                description,
+                maxLines: _descriptionOuverte ? null : 2,
+                overflow: _descriptionOuverte
+                    ? TextOverflow.visible
+                    : TextOverflow.ellipsis,
+                style: const TextStyle(
+                    color: AppColors.texteSecondaire,
+                    fontSize: 12.5,
+                    height: 1.4),
+              ),
+            if (liens.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [for (final l in liens) _chipPlateforme(l)],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _chipPlateforme(_LienPlateforme lien) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () async {
+        final uri = Uri.tryParse(lien.url);
+        if (uri == null) return;
+        try {
+          await launchUrl(uri, mode: LaunchMode.externalApplication);
+        } catch (_) {}
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: AppColors.pourpreClair,
+          borderRadius: BorderRadius.circular(12),
+          border:
+              Border.all(color: AppColors.or.withValues(alpha: 0.35)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.open_in_new, size: 11, color: AppColors.or),
+            const SizedBox(width: 4),
             Text(
-              'Serviteur : $serviteur',
+              'Regarder sur ${lien.nom}',
               style: const TextStyle(
-                  color: AppColors.texteSecondaire, fontSize: 12.5),
+                  color: AppColors.orPastel,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700),
             ),
           ],
-          const SizedBox(height: 4),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  etat.enPause
-                      ? '⏸ ${Formatters.chrono(duree)} (en pause)'
-                      : '🔴 En direct depuis ${Formatters.chrono(duree)}',
-                  style: const TextStyle(
-                      color: AppColors.or,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700),
-                ),
-              ),
-              // ⭐ V1.6 — Compteur de viewers + bouton J'aime (web V3.39)
-              _badgeViewers(etat),
-              const SizedBox(width: 8),
-              _boutonAime(),
-            ],
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -729,6 +927,42 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
     );
   }
 
+  /// ⭐ V2.26 — badge durée top-centre (web : « EN DIRECT · 1:02:15 » rouge
+  /// / « PAUSE · 1:02:15 » or). La durée se FIGE pendant la pause
+  /// (pausedAt - startedAt via dureeSecondes du modèle, comme le web).
+  Widget _badgeDuree(LiveViewerState etat) {
+    final duree = Formatters.chrono(etat.live?.dureeSecondes ?? 0);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: etat.enPause ? AppColors.or : AppColors.danger,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: Colors.white.withValues(alpha: etat.enPause ? 0.85 : 1),
+            ),
+          ),
+          const SizedBox(width: 5),
+          Text(
+            '${etat.enPause ? "PAUSE" : "EN DIRECT"} · $duree',
+            style: const TextStyle(
+                color: Colors.white,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.4),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// Badge mode discret (YouTube / WebRTC / Agora / Daily) — comme le web.
   Widget _badgeMode(LiveViewerState etat) {
     if (etat.mode == LiveViewerMode.chargement) {
@@ -760,7 +994,8 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
   // ═════════════════════════════════════════════════════════════════
 
   Widget _rangeeReactions() {
-    const emojis = ['❤️', '🙏', '✋', '🔥'];
+    // ⭐ V2.26 — même jeu d'emojis que les LiveReactions du web.
+    const emojis = ['❤️', '👍', '🔥', '🙏', '🎉', '✨'];
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14),
       child: Row(
@@ -799,6 +1034,34 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
       child: Column(
         children: [
           const Divider(height: 1, color: AppColors.pourpreClair),
+          // ⭐ V2.26 — en-tête du chat (web : « Chat en direct » + état).
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 6, 14, 2),
+            child: Row(
+              children: [
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: etat.mode == LiveViewerMode.eteint
+                        ? AppColors.texteEteint
+                        : AppColors.succes,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  'CHAT EN DIRECT',
+                  style: TextStyle(
+                    color: AppColors.texteSecondaire,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.0,
+                  ),
+                ),
+              ],
+            ),
+          ),
           Expanded(
             child: etat.messages.isEmpty
                 ? const Center(
@@ -1099,3 +1362,163 @@ const _moisFr = [
 String _dateFr(DateTime d) =>
     '${_joursFr[d.weekday - 1]} ${d.day} ${_moisFr[d.month - 1]} '
     'à ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+
+/// Lien « Regarder sur … » (YouTube / Facebook / TikTok) — chips du viewer
+/// web, ouverts dans le navigateur externe.
+class _LienPlateforme {
+  final String nom;
+  final String url;
+  const _LienPlateforme(this.nom, this.url);
+}
+
+/// ⭐ V2.26 — ÉCRAN D'ATTENTE DE LA ZONE VIDÉO, copie du viewer web :
+/// miniature en voile + dégradé violet #2A0E3D → #1A0826, radio pulsante
+/// (rouge « Le live est en cours » à l'ouverture, or « En attente du
+/// diffuseur… » quand le mode est choisi mais le flux pas encore reçu —
+/// web L1046/L1082), 3 points or rebondissants (animate-bounce 0/150/300 ms).
+class _AttenteLive extends StatefulWidget {
+  final LiveStreamModel? live;
+
+  /// true = ouverture (radio ROUGE, « Le live est en cours ») ;
+  /// false = mode connu, flux pas encore reçu (radio OR, halo).
+  final bool demarrage;
+
+  const _AttenteLive({required this.live, required this.demarrage});
+
+  @override
+  State<_AttenteLive> createState() => _AttenteLiveState();
+}
+
+class _AttenteLiveState extends State<_AttenteLive>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1600),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final miniature = resoudreUrl(widget.live?.thumbnailUrl ?? '');
+    final couleurRadio =
+        widget.demarrage ? AppColors.danger : AppColors.or;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Container(color: const Color(0xFF1A0826)),
+        if (miniature.isNotEmpty)
+          Positioned.fill(
+            child: Opacity(
+              opacity: widget.demarrage ? 0.40 : 0.20,
+              child: ImageUniverselle(
+                url: miniature,
+                fit: BoxFit.cover,
+              ),
+            ),
+          ),
+        // Dégradé violet (web : from-[#2A0E3D] to-[#1A0826]).
+        Positioned.fill(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  const Color(0xFF2A0E3D).withValues(alpha: 0.55),
+                  const Color(0xFF1A0826).withValues(alpha: 0.85),
+                ],
+              ),
+            ),
+          ),
+        ),
+        Center(
+          child: AnimatedBuilder(
+            animation: _pulse,
+            builder: (context, _) {
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Halo pulsant autour de la radio (web animate-ping).
+                  Container(
+                    width: 74,
+                    height: 74,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: couleurRadio.withValues(
+                            alpha: 0.35 + 0.4 * (1 - _pulse.value)),
+                        width: 2,
+                      ),
+                    ),
+                    child: Container(
+                      width: 52,
+                      height: 52,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: couleurRadio
+                            .withValues(alpha: 0.18 + 0.10 * _pulse.value),
+                      ),
+                      child: Icon(Icons.wifi_tethering,
+                          size: 26, color: couleurRadio),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    widget.demarrage
+                        ? 'Le live est en cours'
+                        : 'En attente du diffuseur…',
+                    style: const TextStyle(
+                        color: AppColors.texte,
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    widget.demarrage
+                        ? 'Connexion au direct…'
+                        : 'Le flux arrive — quelques secondes',
+                    style: const TextStyle(
+                        color: AppColors.texteSecondaire, fontSize: 12),
+                  ),
+                  const SizedBox(height: 14),
+                  // 3 points or rebondissants (web animate-bounce).
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (var i = 0; i < 3; i++)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 3),
+                          child: Opacity(
+                            opacity: 0.30 +
+                                0.70 *
+                                    (1.0 -
+                                        (_pulse.value * 3 - i)
+                                            .abs()
+                                            .clamp(0.0, 1.0)),
+                            child: Container(
+                              width: 7,
+                              height: 7,
+                              decoration: const BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: AppColors.or,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}

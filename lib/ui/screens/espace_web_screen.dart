@@ -35,6 +35,39 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 import '../../core/offline/connectivite.dart';
 import '../../core/theme/app_colors.dart';
 
+/// ⭐ V2.26 — traduit les `acceptTypes` demandés par le back-office web
+/// (<input accept="image/*" / "video/*"…>) en groupes file_selector :
+/// images, vidéos, audios. Liste vide ou « tous fichiers » → aucun filtre.
+/// Les MIME inconnus (application/pdf…) sont ignorés sur Android — le
+/// sélecteur reste ouvert plutôt que de filtrer tout.
+List<XTypeGroup> _groupesDeAccept(List<String> accept) {
+  bool image = false;
+  bool video = false;
+  bool audio = false;
+  for (final brut in accept) {
+    final t = brut.trim().toLowerCase();
+    if (t.isEmpty || t == '*/*') continue;
+    if (t.startsWith('image/')) {
+      image = true;
+    } else if (t.startsWith('video/')) {
+      video = true;
+    } else if (t.startsWith('audio/')) {
+      audio = true;
+    }
+  }
+  final groupes = <XTypeGroup>[];
+  if (image) {
+    groupes.add(const XTypeGroup(label: 'Images', mimeTypes: ['image/*']));
+  }
+  if (video) {
+    groupes.add(const XTypeGroup(label: 'Vidéos', mimeTypes: ['video/*']));
+  }
+  if (audio) {
+    groupes.add(const XTypeGroup(label: 'Audios', mimeTypes: ['audio/*']));
+  }
+  return groupes;
+}
+
 /// Paramètres transportés par go_router (extra) vers EspaceWebScreen.
 class EspaceWebParams {
   final String titre;
@@ -137,28 +170,43 @@ class _EspaceWebScreenState extends State<EspaceWebScreen> {
       // branchement du sélecteur de fichiers natif sur file_selector.
       android.setOnShowFileSelector((params) async {
         final multiple = params.mode == FileSelectorMode.openMultiple;
-        debugPrint('[espace_web] File chooser demandé (multiple=$multiple)');
+        final accept = params.acceptTypes;
+        debugPrint('[espace_web] File chooser demandé '
+            '(multiple=$multiple, accept=$accept)');
         try {
-          // ⭐ V2.23 — file_selector (recommandation officielle de l'équipe
-          // Flutter pour setOnShowFileSelector, cf. flutter/flutter#118836) :
-          // implémentation Android NATIVE (file_selector_android) avec son
-          // propreActivityResult — l'ancien file_picker lançait une seconde
-          // activity en course avec le file chooser du WebView : la Future
-          // ne se résolvait jamais, le sélecteur restait muet dans tous les
-          // modules du back-office (le navigateur, lui, fonctionnait).
+          // ⭐ V2.26 — les TYPES DEMANDÉS par la page (accept="image/*",
+          // "video/*"…) sont respectés : le sélecteur n'ouvre plus « tous
+          // les fichiers » quand le back-office attend une image ou une
+          // vidéo (filtrage natif + libellés lisibles).
+          final groupes = _groupesDeAccept(accept);
           if (multiple) {
-            final fichiers = await openFiles();
+            final fichiers = await openFiles(acceptedTypeGroups: groupes);
             final chemins = fichiers.map((f) => f.path).toList();
             debugPrint('[espace_web] ${chemins.length} fichier(s) choisi(s)');
             return chemins;
           }
-          final fichier = await openFile();
-          debugPrint('[espace_web] Sélection : ${fichier?.path ?? "annulée"}');
+          final fichier = await openFile(acceptedTypeGroups: groupes);
+          debugPrint(
+              '[espace_web] Sélection : ${fichier?.path ?? "annulée"}');
           return fichier != null ? [fichier.path] : <String>[];
         } catch (e) {
-          // ⭐ V2.18.8 — plus d'échec INVISIBLE : l'erreur du sélecteur est
-          // tracée (flutter run / adb logcat) au lieu d'un retour muet.
+          // ⭐ V2.18.8/V2.26 — plus d'échec INVISIBLE : l'erreur est tracée
+          // ET montrée au pasteur (Snackbar) — un sélecteur muet (fichier
+          // cloud non téléchargeable, ROM exotique…) ne reste plus sans
+          // aucune explication.
           debugPrint('[espace_web] Sélecteur de fichiers : $e');
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                    'Sélection de fichier impossible : $e\n'
+                    'Astuce : si le fichier est dans un nuage (Google '
+                    'Drive…), téléchargez-le d\'abord sur l\'appareil.'),
+                backgroundColor: AppColors.danger,
+                duration: const Duration(seconds: 5),
+              ),
+            );
+          }
           return <String>[];
         }
       });

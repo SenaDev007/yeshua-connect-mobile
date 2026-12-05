@@ -33,8 +33,16 @@ Uint8List? octetsDataUrl(String dataUrl) {
 bool estDataUrlImage(String url) =>
     url.startsWith('data:image/') && octetsDataUrl(url) != null;
 
-/// Image universelle : data-URL (base64) OU http(s) — même garde-fou
-/// d'erreur (placeholder doré + icône) que CachedNetworkImage.
+/// Image universelle : data-URL (base64) OU http(s).
+///
+/// ⭐ V2.26 — AFFICHAGE SANS FLASH NI DISPARITION (retour utilisateur :
+/// « dégradé violet pendant 10-30 s, image cassée pendant le chargement ») :
+///   · data-URL → MÊME instance d'ImageProvider réutilisée entre les
+///     rebuilds (cache statique) : les octets base64 ne sont décodés qu'une
+///     fois, la synchro périodique ne fait plus tout re-clignoter ;
+///   · réseau → fadeIn 180 ms (au lieu du fade long), placeholder neutre
+///     (fond pourpreClair UNI) bien distinct du widget d'ERREUR (icône) —
+///     pendant un chargement lent on ne voit plus une « image cassée ».
 class ImageUniverselle extends StatelessWidget {
   final String url;
   final double? width;
@@ -49,14 +57,32 @@ class ImageUniverselle extends StatelessWidget {
     this.fit = BoxFit.cover,
   });
 
+  /// Cache mémoire des data-URLs (clé = chaîne complète) — borné : au-delà
+  /// de 80 entrées (petites images seulement, ≤ ~100 Ko), on repart propre.
+  static final Map<String, ImageProvider> _cacheDataUrl = {};
+
   @override
   Widget build(BuildContext context) {
     final u = url.trim();
     if (u.startsWith('data:')) {
+      final existant = _cacheDataUrl[u];
+      if (existant != null) {
+        return Image(
+          image: existant,
+          width: width,
+          height: height,
+          fit: fit,
+          gaplessPlayback: true,
+          errorBuilder: (_, __, ___) => _erreur(),
+        );
+      }
       final octets = octetsDataUrl(u);
       if (octets != null) {
-        return Image.memory(
-          octets,
+        if (_cacheDataUrl.length > 80) _cacheDataUrl.clear();
+        final provider = MemoryImage(octets);
+        _cacheDataUrl[u] = provider;
+        return Image(
+          image: provider,
           width: width,
           height: height,
           fit: fit,
@@ -71,10 +97,18 @@ class ImageUniverselle extends StatelessWidget {
       width: width,
       height: height,
       fit: fit,
-      placeholder: (_, __) => _erreur(),
+      fadeInDuration: const Duration(milliseconds: 180),
+      placeholder: (_, __) => _chargement(),
       errorWidget: (_, __, ___) => _erreur(),
     );
   }
+
+  /// Placeholder de CHARGEMENT : uni, discret — aucune icône « cassée ».
+  Widget _chargement() => Container(
+        width: width,
+        height: height ?? 64,
+        color: AppColors.pourpreClair,
+      );
 
   Widget _erreur() => Container(
         width: width,

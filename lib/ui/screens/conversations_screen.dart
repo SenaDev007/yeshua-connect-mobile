@@ -215,7 +215,10 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
   /// Carte « DIRECT EN COURS » — rouge, pulse, ouvre l'écran viewer.
   Widget _banniereLive() {
     final liveAsync = ref.watch(liveActifProvider);
-    final live = liveAsync.asData?.value;
+    // ⭐ V2.26 — valueOrNull : pendant le re-polling des 30 s, la DERNIÈRE
+    // valeur reste affichée — la bannière ne disparaît plus/réapparaît
+    // plus à chaque cycle (retour utilisateur).
+    final live = liveAsync.valueOrNull;
     if (live == null || !live.estEnCours) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),

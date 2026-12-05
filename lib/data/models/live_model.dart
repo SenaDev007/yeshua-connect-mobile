@@ -18,6 +18,9 @@ class LiveStreamModel {
   final String? servantName;
   final String? servantPortraitUrl;
   final String? youtubeUrl;
+  // ⭐ V2.26 — chips « Regarder sur » du viewer web (liens externes).
+  final String? facebookUrl;
+  final String? tiktokUrl;
   final int viewerCount;
   final String? thumbnailUrl;
 
@@ -36,6 +39,8 @@ class LiveStreamModel {
     this.servantName,
     this.servantPortraitUrl,
     this.youtubeUrl,
+    this.facebookUrl,
+    this.tiktokUrl,
     this.viewerCount = 0,
     this.thumbnailUrl,
     this.isPaused = false,
@@ -67,6 +72,8 @@ class LiveStreamModel {
       servantName: json['servantName'] as String?,
       servantPortraitUrl: json['servantPortraitUrl'] as String?,
       youtubeUrl: json['youtubeUrl'] as String?,
+      facebookUrl: json['facebookUrl'] as String?,
+      tiktokUrl: json['tiktokUrl'] as String?,
       viewerCount: (json['viewerCount'] as num?)?.toInt() ?? 0,
       thumbnailUrl: json['thumbnailUrl'] as String?,
       isPaused: json['isPaused'] as bool? ?? false,

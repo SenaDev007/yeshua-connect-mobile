@@ -16,6 +16,7 @@ import '../../core/config/app_config.dart';
 import '../../core/theme/app_colors.dart';
 import '../../data/models/contenu_models.dart';
 import '../../state/contenu_controller.dart';
+import 'avatar_widget.dart';
 import 'ornements.dart';
 
 /// Résout une URL du backend : relative (`/rendered-videos/x.mp4`,
@@ -268,22 +269,21 @@ class HeroEnTete extends StatelessWidget {
       // de l'accueil restent collés en bas du Stack.
       constraints: BoxConstraints(minHeight: hauteur),
       width: double.infinity,
-      decoration: BoxDecoration(
-        color: AppColors.pourpre,
-        image: fond.isNotEmpty && !fond.startsWith('data:')
-            ? DecorationImage(
-                image: CachedNetworkImageProvider(fond),
-                fit: BoxFit.cover,
-                colorFilter: ColorFilter.mode(
-                  AppColors.nuit.withValues(alpha: 0.72),
-                  BlendMode.darken,
-                ),
-              )
-            : null,
-      ),
-      child: SafeArea(
-        bottom: false,
-        child: Padding(
+      decoration: const BoxDecoration(color: AppColors.pourpre),
+      child: Stack(
+        // ⭐ V2.26 — expand : le SafeArea/texte REMPLIT la bannière comme
+        // avant (ancrage bas du texte conservé), l'image passe en fond.
+        fit: StackFit.expand,
+        children: [
+          // ⭐ V2.26 — l'image de fond est TOUJOURS rendue, DATA-URL INCLUSE
+          // (avant : `fond.startsWith('data:')` excluait explicitement les
+          // avatars/héros en base64 → l'image du héros ne s'affichait JAMAIS,
+          // seul le dégradé violet restait à l'écran).
+          if (fond.isNotEmpty)
+            Positioned.fill(child: _ImageFondHero(url: fond)),
+          SafeArea(
+            bottom: false,
+            child: Padding(
           padding: EdgeInsets.fromLTRB(20, 8, 20, 16 + margeBas),
           // ⭐ V2.5 — ancrage BAS : quand la bannière est plus haute que le
           // texte (cas courant), le texte reste au-dessus des boutons ;
@@ -377,6 +377,51 @@ class HeroEnTete extends StatelessWidget {
           ),
         ),
       ),
+        ],
+      ),
+    );
+  }
+}
+
+/// ⭐ V2.26 — fond du héros : data-URL OU réseau, TOUJOURS rendue (voilée
+/// nuit 72 %, identique à l'ancienne DecorationImage). Placeholder =
+/// pourpre uni (aucun flash « dégradé violet puis image »), erreur
+/// silencieuse (le pourpre reste, jamais d'icône cassée sur un héros).
+class _ImageFondHero extends StatelessWidget {
+  final String url;
+
+  const _ImageFondHero({required this.url});
+
+  @override
+  Widget build(BuildContext context) {
+    final u = url.trim();
+    Widget? image;
+    if (u.startsWith('data:')) {
+      final octets = octetsDataUrl(u);
+      if (octets != null) {
+        image = Image.memory(
+          octets,
+          fit: BoxFit.cover,
+          gaplessPlayback: true,
+          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+        );
+      }
+    } else if (u.startsWith('http')) {
+      image = CachedNetworkImage(
+        imageUrl: u,
+        fit: BoxFit.cover,
+        fadeInDuration: const Duration(milliseconds: 250),
+        placeholder: (_, __) => const SizedBox.shrink(),
+        errorWidget: (_, __, ___) => const SizedBox.shrink(),
+      );
+    }
+    if (image == null) return const SizedBox.shrink();
+    return ColorFiltered(
+      colorFilter: ColorFilter.mode(
+        AppColors.nuit.withValues(alpha: 0.72),
+        BlendMode.darken,
+      ),
+      child: image,
     );
   }
 }
