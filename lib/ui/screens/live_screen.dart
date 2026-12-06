@@ -162,11 +162,31 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
       // ⭐ V2.26 — valueOrNull : pendant le re-polling, la DERNIÈRE valeur
       // reste visible (fini l'écran qui clignote à chaque cycle).
       final live = actif.valueOrNull;
-      if (live != null && live.estEnCours) {
+      // ⭐ FIX V2.28 — PARITÉ WEB : la page publique du live est TOUJOURS
+      // la page complète du live — EN COURS ou PROGRAMMÉ. Le web n'a pas
+      // d'écran « aucun direct » : sa barre flottante renvoie vers
+      // /live/[id] du prochain live (upcoming-live-float.tsx), c'est-à-dire
+      // l'écran vidéo 16/9 + miniature + compte à rebours + chat. Avant,
+      // l'entrée SANS id (menu tiroir « Direct », notification sans
+      // liveId — app.dart) ne résolvait QUE le live en cours : avec un
+      // simple live PROGRAMMÉ, l'utilisateur tombait sur l'écran nu
+      // « Aucun direct en cours » — ni écran, ni miniature, ni zone de
+      // commentaire (anomalie « rien de la version web n'est sur mobile »).
+      // Comme le web : on ouvre le viewer sur le live programmé.
+      LiveStreamModel? cible = (live != null && live.estEnCours) ? live : null;
+      if (cible == null) {
+        final suivant = ref.watch(liveSuivantProvider).valueOrNull;
+        final statut = suivant?.status ?? '';
+        if (statut == 'SCHEDULED' || suivant?.estEnCours == true) {
+          cible = suivant;
+        }
+      }
+      if (cible != null) {
+        final idCible = cible.id;
         // après le build courant — setState pendant le build est interdit.
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && _liveIdResolu == null) {
-            setState(() => _liveIdResolu = live.id);
+            setState(() => _liveIdResolu = idCible);
           }
         });
       }
@@ -226,15 +246,20 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
         etat.mode == LiveViewerMode.eteint && (etat.live?.status ?? '') == 'SCHEDULED';
     return Column(
       children: [
-        // ⭐ FIX V2.27 — PARITÉ WEB : à l'état « LIVE PROGRAMMÉ », la zone
-        // d'attente est au format 16/9 comme la vidéo du viewer web — le
-        // reste de l'écran (en-tête, réactions, CHAT) reste visible
-        // dessous. Avant : le Stack plein du _vueProgramme absorbait tout
-        // le corps, la zone de notification et le chat étaient invisibles.
-        if (programme)
-          AspectRatio(aspectRatio: 16 / 9, child: _vueProgramme(etat))
-        else
-          _zoneVideo(etat),
+        // ⭐ FIX V2.28 — ZONE VIDÉO TOUJOURS 16/9 (parité web : conteneur
+        // `aspect-video` du viewer, quel que soit l'état). AVANT : le Stack
+        // de _zoneVideo (enfants UNIQUEMENT positionnés) était monté
+        // directement dans cette Column → contraintes de hauteur NON
+        // BORNÉES → RenderStack taille à constraints.biggest = ∞ →
+        // « A Stack requires bounded constraints » DÈS LE PREMIER FRAME
+        // (mode chargement) → en release, TOUTE la page restait nue sous
+        // l'AppBar : ni écran vidéo, ni miniature, ni compte à rebours,
+        // ni zone de commentaires (anomalie « rien de la version web n'est
+        // sur mobile »). Le 16/9 fixé borne le Stack comme le web.
+        AspectRatio(
+          aspectRatio: 16 / 9,
+          child: programme ? _vueProgramme(etat) : _zoneVideo(etat),
+        ),
         _enteteLive(etat),
         _rangeeReactions(),
         _zoneChat(etat),
@@ -262,14 +287,13 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
   }
 
   Widget _zoneVideo(LiveViewerState etat) {
+    // ⭐ FIX V2.28 — le Stack est BORNÉ par l'AspectRatio 16/9 du _corps
+    // (parité web aspect-video) : plus de contraintes non bornées.
     return Stack(
       alignment: Alignment.center,
       children: [
         Positioned.fill(
-          child: AspectRatio(
-            aspectRatio: 16 / 9,
-            child: Container(color: Colors.black, child: _contenuVideo(etat)),
-          ),
+          child: Container(color: Colors.black, child: _contenuVideo(etat)),
         ),
         // ── Badges (au-dessus de la vidéo) ──
         Positioned(top: 8, left: 8, child: _badgeDirect(etat)),
