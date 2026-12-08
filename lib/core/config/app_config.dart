@@ -28,6 +28,36 @@ class AppConfig {
     defaultValue: 'https://mouvement-christ-libere.vercel.app',
   );
 
+  /// ⭐ V2.29 — HÔTES DE SECOURS (résilience backend).
+  ///
+  /// ARCHITECTURE : l'app mobile n'a PAS de backend propre — elle consomme
+  /// l'API Next.js de l'app web (une seule base Prisma/PostgreSQL, une
+  /// seule session NextAuth). Tant que ce backend n'est servi que par
+  /// Vercel, une suspension Vercel (limites dépassées, incident, compte)
+  /// rend l'app muette côté serveur : c'est le point unique de défaillance.
+  ///
+  /// Parade : lister ici un (ou plusieurs) DÉPLOIEMENT(S) DE SECOURS du
+  /// MÊME dépôt web (VPS, Railway, Render, Fly…) sous un domaine que le
+  /// ministère possède. Au premier échec « serveur injoignable », le
+  /// client API bascule automatiquement sur le suivant (et mémorise
+  /// l'hôte actif) ; contenu public, sync et chat public reprennent.
+  ///
+  /// Surchargable SANS toucher au code :
+  ///   flutter build apk --release \
+  ///     --dart-define=API_FALLBACK_URLS=https://api.mouvement-christ-libere.org
+  /// (plusieurs URLs séparées par des virgules ; sans slash final).
+  static const String apiFallbackUrlsBruts = String.fromEnvironment(
+    'API_FALLBACK_URLS',
+    defaultValue: '',
+  );
+
+  /// Liste des hôtes de secours (URLs séparées par des virgules).
+  static List<String> get apiFallbackUrls => apiFallbackUrlsBruts
+      .split(',')
+      .map((u) => u.trim())
+      .where((u) => u.isNotEmpty)
+      .toList();
+
   /// Clé SharedPreferences pour savoir si une session a déjà été ouverte.
   static const String kSessionFlagKey = 'yc_session_flag';
 

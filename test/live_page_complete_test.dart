@@ -27,9 +27,6 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:yeshua_connect/data/api/api_client.dart';
-import 'package:yeshua_connect/data/models/live_model.dart';
-import 'package:yeshua_connect/data/repositories/live_repository.dart';
-import 'package:yeshua_connect/state/live_viewer_controller.dart';
 import 'package:yeshua_connect/ui/screens/live_screen.dart';
 
 const String _idLive = 'cmx7wa8hf0001ky073wygpjli';
@@ -72,7 +69,9 @@ class AdaptateurApiFictif implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
-    final chemin = options.path;
+    // ⭐ V2.29 — le client API passe des URL ABSOLUES (secours multi-hôtes)
+    // : le chemin réel se lit sur options.uri.path.
+    final chemin = options.uri.path;
     final methode = options.method;
     String corps;
     if (chemin.startsWith('/api/auth/')) {
@@ -91,6 +90,7 @@ class AdaptateurApiFictif implements HttpClientAdapter {
     } else if (chemin == '/api/live/$_idLive/like') {
       corps = methode == 'GET' ? '{"likes":3}' : '{"success":true,"likes":4}';
     } else {
+      debugPrint('── ADAPTATEUR : chemin non apparié : "$chemin" (méthode $methode)');
       corps = '{}';
     }
     return ResponseBody.fromString(
@@ -145,9 +145,9 @@ void main() {
 
   /// Fait tourner l'horloge de test pour laisser les pollings résoudre,
   /// collecte la PREMIÈRE exception éventuelle.
-  Future<String> tourner(WidgetTester tester, int ms, ProviderContainer conteneur) async {
+  Future<String> tourner(WidgetTester tester, int ms) async {
     var exception = '';
-    final pas = const Duration(milliseconds: 250);
+    const pas = Duration(milliseconds: 250);
     for (var t = 0; t < ms; t += 250) {
       await tester.pump(pas);
       final e = tester.takeException();
@@ -191,7 +191,7 @@ void main() {
     final conteneur = await pomper(tester);
     addTearDown(conteneur.dispose);
 
-    final exception = await tourner(tester, 6000, conteneur);
+    final exception = await tourner(tester, 6000);
     if (exception.isNotEmpty) debugPrint('EXCEPTION : $exception');
     expect(exception, isEmpty);
     attendrePageComplete(tester);
@@ -203,7 +203,7 @@ void main() {
     final conteneur = await pomper(tester, liveId: _idLive);
     addTearDown(conteneur.dispose);
 
-    final exception = await tourner(tester, 6000, conteneur);
+    final exception = await tourner(tester, 6000);
     if (exception.isNotEmpty) debugPrint('EXCEPTION : $exception');
     expect(exception, isEmpty);
     attendrePageComplete(tester);

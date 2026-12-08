@@ -16,7 +16,9 @@ library;
 import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:dio_cookie_manager/dio_cookie_manager.dart';
+import 'package:meta/meta.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/config/app_config.dart';
 import '../models/user_model.dart';
@@ -57,6 +59,14 @@ class ApiClient {
   Dio? _dio;
   PersistCookieJar? _cookieJar;
 
+  // ⭐ V2.29 — RÉSILIENCE MULTI-HÔTES : primaire (Vercel) + déploiements
+  // de secours (AppConfig.apiFallbackUrls — dart-define). L'hôte ACTIF est
+  // mémorisé dans SharedPreferences ; au premier échec « serveur
+  // injoignable » les hôtes suivants sont essayés automatiquement
+  // (cf. _executerJson) — la suspension du primaire n'isole plus l'app.
+  List<String> _urls = const [];
+  int _indexActif = 0;
+
   Future<void> ensureInitialized() async {
     if (_dio != null) return;
     final dir = await getApplicationDocumentsDirectory();
@@ -73,6 +83,42 @@ class ApiClient {
       // on les suit et on valide le statut final.
       validateStatus: (status) => status != null && status >= 200 && status < 400,
     ))..interceptors.add(CookieManager(_cookieJar!));
+    _reinitialiserHotes();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final i = prefs.getInt('yc_api_hote_actif') ?? 0;
+      _indexActif = (i >= 0 && i < _urls.length) ? i : 0;
+    } catch (_) {
+      _indexActif = 0;
+    }
+  }
+
+  /// (Re)construit le pool d'hôtes [primaire, …secours] — normalisé
+  /// (sans slash final).
+  void _reinitialiserHotes() {
+    _urls = <String>[AppConfig.apiBaseUrl, ...AppConfig.apiFallbackUrls]
+        .map((u) => u.endsWith('/') ? u.substring(0, u.length - 1) : u)
+        .toList();
+    if (_indexActif >= _urls.length) _indexActif = 0;
+  }
+
+  /// ⭐ V2.29 — tests : injecte un pool d'hôtes factices (primaire, secours).
+  @visibleForTesting
+  void reconfigurerHotes(List<String> urls) {
+    _urls = urls
+        .map((u) => u.endsWith('/') ? u.substring(0, u.length - 1) : u)
+        .toList();
+    _indexActif = 0;
+  }
+
+  /// Mémorise l'hôte qui vient de répondre (reprise directe au prochain
+  /// appel — pas de re-essai du primaire mort à chaque requête).
+  Future<void> _memoriserHoteActif(int i) async {
+    _indexActif = i;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt('yc_api_hote_actif', i);
+    } catch (_) {/* la bascule reste active en mémoire */}
   }
 
   Dio get dio {
@@ -155,8 +201,12 @@ class ApiClient {
         return const ResultatSession(null, reseauInaccessible: true);
       }
       final data = response.data;
+      // ⭐ V2.29 — une réponse qui n'est PAS une Map JSON (page HTML du
+      // portail d'erreur Vercel…) signifie « backend indisponible » : on
+      // autorise la restauration hors-ligne depuis le cache local au lieu
+      // de conclure à une absence de session.
       if (data is! Map || !data.containsKey('user')) {
-        return const ResultatSession(null);
+        return ResultatSession(null, reseauInaccessible: data is! Map);
       }
       return ResultatSession(
           SessionUser.fromSessionJson(Map<String, dynamic>.from(data)));
@@ -199,61 +249,129 @@ class ApiClient {
   }
 
   // ═════════════════════════════════════════════════════════════════
-  //  REQUÊTES JSON UNIFORMES
+  //  REQUÊTES JSON UNIFORMES (+ SECOURS MULTI-HÔTES V2.29)
   // ═════════════════════════════════════════════════════════════════
 
   /// GET JSON avec message d'erreur FR uniforme.
-  Future<dynamic> getJson(String path, {Map<String, dynamic>? queryParameters}) async {
-    await ensureInitialized();
-    try {
-      final response = await dio.get<dynamic>(path, queryParameters: queryParameters);
-      return response.data;
-    } on DioException catch (e) {
-      throw _erreurDio(e);
-    }
+  Future<dynamic> getJson(String path, {Map<String, dynamic>? queryParameters}) {
+    return _executerJson(
+      path,
+      (url) => dio.get<dynamic>(url, queryParameters: queryParameters),
+      secourir5xx: true,
+    );
   }
 
   /// POST JSON avec message d'erreur FR uniforme.
-  Future<dynamic> postJson(String path, {Object? body}) async {
-    await ensureInitialized();
-    try {
-      final response = await dio.post<dynamic>(path, data: body);
-      return response.data;
-    } on DioException catch (e) {
-      throw _erreurDio(e);
-    }
+  Future<dynamic> postJson(String path, {Object? body}) {
+    return _executerJson(
+      path,
+      (url) => dio.post<dynamic>(url, data: body),
+      secourir5xx: false,
+    );
   }
 
   /// ⭐ V3.21 — PUT JSON (modification de message).
-  Future<dynamic> putJson(String path, {Object? body}) async {
-    await ensureInitialized();
-    try {
-      final response = await dio.put<dynamic>(path, data: body);
-      return response.data;
-    } on DioException catch (e) {
-      throw _erreurDio(e);
-    }
+  Future<dynamic> putJson(String path, {Object? body}) {
+    return _executerJson(
+      path,
+      (url) => dio.put<dynamic>(url, data: body),
+      secourir5xx: false,
+    );
   }
 
   /// ⭐ V3.21 — DELETE JSON (suppression de message).
-  Future<dynamic> deleteJson(String path, {Map<String, dynamic>? queryParameters}) async {
-    await ensureInitialized();
-    try {
-      final response = await dio.delete<dynamic>(path, queryParameters: queryParameters);
-      return response.data;
-    } on DioException catch (e) {
-      throw _erreurDio(e);
-    }
+  Future<dynamic> deleteJson(String path, {Map<String, dynamic>? queryParameters}) {
+    return _executerJson(
+      path,
+      (url) => dio.delete<dynamic>(url, queryParameters: queryParameters),
+      secourir5xx: true,
+    );
   }
 
   /// ⭐ V3.21 — POST multipart (pièces jointes / notes vocales).
-  Future<dynamic> postFormJson(String path, FormData formData) async {
+  Future<dynamic> postFormJson(String path, FormData formData) {
+    return _executerJson(
+      path,
+      (url) => dio.post<dynamic>(url, data: formData),
+      secourir5xx: false,
+    );
+  }
+
+  /// ⭐ V2.29 — EXÉCUTEUR UNIFORME + BASCULE AUTOMATIQUE D'HÔTE.
+  ///
+  /// Parcourt le pool d'hôtes en commençant par l'hôte ACTIF (mémorisé) ;
+  /// l'URL absolue passée à dio neutralise le baseUrl — même jar de
+  /// cookies, mêmes intercepteurs. Un échec « serveur injoignable »
+  /// ([ApiException.reseauKO]) fait essayer l'hôte suivant : suspension
+  /// Vercel (402/404/page HTML), panne 5xx, réseau coupé… Le succès
+  /// mémorise l'hôte gagnant. Épuisés, tous les hôtes → la DERNIÈRE
+  /// [ApiException] reseauKO (les appelants basculent alors sur leur
+  /// repli hors-ligne CacheLocal/SQLite, inchangé).
+  ///
+  /// [secourir5xx] : false pour les ÉCRITURES (POST/PUT/multipart) — un
+  /// 5xx ne prouve pas que la requête n'a PAS été traitée, on ne la
+  /// rejoue donc PAS sur un autre déploiement (pas de double envoi) ;
+  /// seul un échec sans réponse (connexion/timeout) y est secouru.
+  Future<dynamic> _executerJson(
+    String path,
+    Future<Response<dynamic>> Function(String urlAbsolu) appel, {
+    required bool secourir5xx,
+  }) async {
     await ensureInitialized();
-    try {
-      final response = await dio.post<dynamic>(path, data: formData);
-      return response.data;
-    } on DioException catch (e) {
-      throw _erreurDio(e);
+    if (_urls.isEmpty) _reinitialiserHotes();
+    var derniere = const ApiException('Serveur injoignable', null, true);
+    for (var essai = 0; essai < _urls.length; essai++) {
+      final i = (_indexActif + essai) % _urls.length;
+      try {
+        final response = await appel(_urls[i] + path);
+        _verifierJson(response);
+        if (i != _indexActif) await _memoriserHoteActif(i);
+        return response.data;
+      } on ApiException catch (e) {
+        if (!e.reseauKO) rethrow; // refus applicatif → pas de secours
+        final sansReponse = e.statusCode == null;
+        if (!sansReponse && !secourir5xx) rethrow;
+        derniere = e;
+      } on DioException catch (e) {
+        final a = _erreurDio(e);
+        if (!a.reseauKO) throw a; // refus applicatif → converti uniformément
+        final sansReponse = e.response == null;
+        if (!sansReponse && !secourir5xx) throw a;
+        derniere = a;
+      }
+    }
+    throw derniere;
+  }
+
+  /// ⭐ V2.29 — DÉTECTION DE SUSPENSION DU BACKEND.
+  ///
+  /// Une suspension Vercel ne coupe pas toujours la connexion : le domaine
+  /// peut répondre NORMALEMENT avec une page d'erreur (portail HTML « This
+  /// deployment was suspended », codes DEPLOYMENT_NOT_FOUND /
+  /// DEPLOYMENT_BLOCKED / ACCOUNT_SUSPENDED…) — parfois même en HTTP 200.
+  /// Sans détection, l'app croyait le serveur sain : écrans vides au lieu
+  /// du mode hors-ligne (incident « l'app ne fonctionne plus quand Vercel
+  /// suspend le web »). Ces marqueurs → « serveur injoignable ».
+  static bool _pageSuspension(Object? corps) {
+    if (corps is! String) return false;
+    return corps.contains('<!DOCTYPE') ||
+        corps.contains('<html') ||
+        corps.contains('DEPLOYMENT_') ||
+        corps.contains('SUSPENDED');
+  }
+
+  /// ⭐ V2.29 — garde-fou JSON : une réponse qui n'est PAS du JSON (page
+  /// HTML du portail d'erreur) devient une [ApiException] reseauKO au lieu
+  /// d'un String silencieux que les dépôts liraient comme « réponse vide ».
+  void _verifierJson(Response<dynamic> response) {
+    final d = response.data;
+    if (d == null || d is Map || d is List || d is num || d is bool) return;
+    if (d is String && _pageSuspension(d)) {
+      throw ApiException(
+        'Le serveur est momentanément indisponible.',
+        response.statusCode,
+        true,
+      );
     }
   }
 
@@ -311,15 +429,18 @@ class ApiClient {
       DioExceptionType.badResponse => false, // statut HTTP décide plus bas
       _ => false,
     };
-    final reseauKO = echecReseau || _statutReseau(e.response?.statusCode);
+    final reseauKO = echecReseau ||
+        _statutReseau(e.response?.statusCode) ||
+        _pageSuspension(e.response?.data);
     return ApiException(_messageDio(e), e.response?.statusCode, reseauKO);
   }
 
-  /// 5xx (panne serveur) et 404 (déploiement absent / route disparue lors
-  /// d'un incident Vercel) sont assimilés à « serveur injoignable ».
+  /// 5xx (panne serveur), 402 (limites/compte — suspension Vercel) et 404
+  /// (déploiement absent / route disparue lors d'un incident Vercel) sont
+  /// assimilés à « serveur injoignable ».
   bool _statutReseau(int? status) {
     if (status == null) return false;
-    return status >= 500 || status == 404;
+    return status >= 500 || status == 404 || status == 402;
   }
 
   String _messageDio(DioException e) {
