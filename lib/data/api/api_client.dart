@@ -18,7 +18,6 @@ import 'package:dio/dio.dart';
 import 'package:dio_cookie_manager/dio_cookie_manager.dart';
 import 'package:meta/meta.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/config/app_config.dart';
 import '../models/user_model.dart';
@@ -59,13 +58,16 @@ class ApiClient {
   Dio? _dio;
   PersistCookieJar? _cookieJar;
 
-  // ⭐ V2.29 — RÉSILIENCE MULTI-HÔTES : primaire (Vercel) + déploiements
-  // de secours (AppConfig.apiFallbackUrls — dart-define). L'hôte ACTIF est
-  // mémorisé dans SharedPreferences ; au premier échec « serveur
-  // injoignable » les hôtes suivants sont essayés automatiquement
-  // (cf. _executerJson) — la suspension du primaire n'isole plus l'app.
+  // ⭐ V2.29.1 — BACKEND PARTAGÉ : pool [Railway (primaire), Vercel
+  // (secours)] — cf. AppConfig. Chaque CHEMIN mémorise l'hôte qui l'a
+  // servi en dernier (_hoteParChemin) : les routes servies par Railway
+  // y restent (indépendance de Vercel), celles que Railway n'a pas encore
+  // (404) basculent et restent sur Vercel. Les routes /api/auth/* sont
+  // ÉPINGLÉES sur l'hôte Vercel : le cookie de session NextAuth est lié
+  // à son domaine — Railway n'a ni ce cookie ni le callback de connexion.
   List<String> _urls = const [];
-  int _indexActif = 0;
+  int _indexHoteAuthent = 0;
+  final Map<String, int> _hoteParChemin = <String, int>{};
 
   Future<void> ensureInitialized() async {
     if (_dio != null) return;
@@ -84,22 +86,21 @@ class ApiClient {
       validateStatus: (status) => status != null && status >= 200 && status < 400,
     ))..interceptors.add(CookieManager(_cookieJar!));
     _reinitialiserHotes();
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final i = prefs.getInt('yc_api_hote_actif') ?? 0;
-      _indexActif = (i >= 0 && i < _urls.length) ? i : 0;
-    } catch (_) {
-      _indexActif = 0;
-    }
   }
 
   /// (Re)construit le pool d'hôtes [primaire, …secours] — normalisé
-  /// (sans slash final).
+  /// (sans slash final) — et repère l'hôte porteur de l'authentification
+  /// NextAuth (le déploiement Vercel).
   void _reinitialiserHotes() {
     _urls = <String>[AppConfig.apiBaseUrl, ...AppConfig.apiFallbackUrls]
         .map((u) => u.endsWith('/') ? u.substring(0, u.length - 1) : u)
         .toList();
-    if (_indexActif >= _urls.length) _indexActif = 0;
+    _indexHoteAuthent = _urls.indexWhere((u) => u.contains('vercel.app'));
+    if (_indexHoteAuthent < 0 || _indexHoteAuthent >= _urls.length) {
+      // Développement local (une seule API Next.js) → auth sur le primaire.
+      _indexHoteAuthent = 0;
+    }
+    _hoteParChemin.clear();
   }
 
   /// ⭐ V2.29 — tests : injecte un pool d'hôtes factices (primaire, secours).
@@ -108,17 +109,11 @@ class ApiClient {
     _urls = urls
         .map((u) => u.endsWith('/') ? u.substring(0, u.length - 1) : u)
         .toList();
-    _indexActif = 0;
-  }
-
-  /// Mémorise l'hôte qui vient de répondre (reprise directe au prochain
-  /// appel — pas de re-essai du primaire mort à chaque requête).
-  Future<void> _memoriserHoteActif(int i) async {
-    _indexActif = i;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setInt('yc_api_hote_actif', i);
-    } catch (_) {/* la bascule reste active en mémoire */}
+    _indexHoteAuthent = _urls.indexWhere((u) => u.contains('vercel.app'));
+    if (_indexHoteAuthent < 0 || _indexHoteAuthent >= _urls.length) {
+      _indexHoteAuthent = 0;
+    }
+    _hoteParChemin.clear();
   }
 
   Dio get dio {
@@ -134,9 +129,11 @@ class ApiClient {
   // ═════════════════════════════════════════════════════════════════
 
   /// Ouvre la session NextAuth (credentials). Retourne l'utilisateur.
+  ///
+  /// ⭐ V2.29.1 — passe par le pool : les routes /api/auth/* sont épinglées
+  /// sur l'hôte Vercel (le backend Railway n'a ni le callback NextAuth ni
+  /// le cookie de domaine).
   Future<SessionUser> login(String pseudonyme, String password) async {
-    await ensureInitialized();
-
     // 1) Jeton CSRF
     final csrfToken = await _fetchCsrfToken();
     if (csrfToken == null) {
@@ -144,25 +141,21 @@ class ApiClient {
     }
 
     // 2) Callback credentials (form-urlencoded, comme le formulaire web)
-    try {
-      await dio.post<dynamic>(
-        '/api/auth/callback/credentials',
-        options: Options(
-          contentType: Headers.formUrlEncodedContentType,
-          followRedirects: true,
-          maxRedirects: 5,
-        ),
-        data: {
-          'csrfToken': csrfToken,
-          'pseudonyme': pseudonyme,
-          'password': password,
-          'callbackUrl': '/',
-          'json': 'true',
-        },
-      );
-    } on DioException catch (e) {
-      throw _erreurDio(e);
-    }
+    await postJson(
+      '/api/auth/callback/credentials',
+      options: Options(
+        contentType: Headers.formUrlEncodedContentType,
+        followRedirects: true,
+        maxRedirects: 5,
+      ),
+      body: {
+        'csrfToken': csrfToken,
+        'pseudonyme': pseudonyme,
+        'password': password,
+        'callbackUrl': '/',
+        'json': 'true',
+      },
+    );
 
     // 3) Vérifie la session réellement posée
     final user = await fetchSession();
@@ -177,13 +170,13 @@ class ApiClient {
 
   /// Lit la session courante (null si expirée/inexistante).
   Future<SessionUser?> fetchSession() async {
-    await ensureInitialized();
     try {
-      final response = await dio.get<dynamic>('/api/auth/session');
-      if (response.statusCode != 200) return null;
-      final data = response.data;
+      final data = await getJson('/api/auth/session');
       if (data is! Map || !data.containsKey('user')) return null;
       return SessionUser.fromSessionJson(Map<String, dynamic>.from(data));
+    } on ApiException catch (e) {
+      if (e.reseauKO) rethrow; // « pas de session » ≠ « serveur injoignable »
+      return null;
     } on DioException {
       return null;
     }
@@ -194,22 +187,16 @@ class ApiClient {
   /// le serveur est injoignable (wifi coupé OU incident Vercel) mais
   /// qu'une session a déjà été ouverte (cache local).
   Future<ResultatSession> fetchSessionDetaillee() async {
-    await ensureInitialized();
     try {
-      final response = await dio.get<dynamic>('/api/auth/session');
-      if (response.statusCode != 200) {
-        return const ResultatSession(null, reseauInaccessible: true);
-      }
-      final data = response.data;
-      // ⭐ V2.29 — une réponse qui n'est PAS une Map JSON (page HTML du
-      // portail d'erreur Vercel…) signifie « backend indisponible » : on
-      // autorise la restauration hors-ligne depuis le cache local au lieu
-      // de conclure à une absence de session.
+      final data = await getJson('/api/auth/session');
       if (data is! Map || !data.containsKey('user')) {
-        return ResultatSession(null, reseauInaccessible: data is! Map);
+        return const ResultatSession(null);
       }
       return ResultatSession(
           SessionUser.fromSessionJson(Map<String, dynamic>.from(data)));
+    } on ApiException catch (e) {
+      // reseauKO → restauration hors-ligne depuis le cache local autorisée.
+      return ResultatSession(null, reseauInaccessible: e.reseauKO);
     } on DioException catch (e) {
       return ResultatSession(null, reseauInaccessible: _erreurDio(e).reseauKO);
     }
@@ -217,13 +204,17 @@ class ApiClient {
 
   /// Ferme la session (jette le cookie JWT).
   Future<void> logout() async {
-    await ensureInitialized();
-    final csrfToken = await _fetchCsrfToken();
+    String? csrfToken;
     try {
-      await dio.post<dynamic>(
+      csrfToken = await _fetchCsrfToken();
+    } catch (_) {
+      // Déconnexion : on purge même sans jeton CSRF.
+    }
+    try {
+      await postJson(
         '/api/auth/signout',
         options: Options(contentType: Headers.formUrlEncodedContentType),
-        data: {
+        body: {
           'csrfToken': csrfToken ?? '',
           'callbackUrl': '/',
           'json': 'true',
@@ -237,11 +228,11 @@ class ApiClient {
 
   Future<String?> _fetchCsrfToken() async {
     try {
-      final response = await dio.get<dynamic>('/api/auth/csrf');
-      final data = response.data;
-      if (response.statusCode == 200 && data is Map) {
-        return data['csrfToken'] as String?;
-      }
+      final data = await getJson('/api/auth/csrf');
+      if (data is Map) return data['csrfToken'] as String?;
+    } on ApiException catch (e) {
+      if (e.reseauKO) rethrow;
+      return null;
     } on DioException {
       return null;
     }
@@ -262,10 +253,13 @@ class ApiClient {
   }
 
   /// POST JSON avec message d'erreur FR uniforme.
-  Future<dynamic> postJson(String path, {Object? body}) {
+  ///
+  /// [options] : options dio par requête (contentType form-urlencoded du
+  /// callback NextAuth, suivi des redirections…).
+  Future<dynamic> postJson(String path, {Object? body, Options? options}) {
     return _executerJson(
       path,
-      (url) => dio.post<dynamic>(url, data: body),
+      (url) => dio.post<dynamic>(url, data: body, options: options),
       secourir5xx: false,
     );
   }
@@ -297,21 +291,24 @@ class ApiClient {
     );
   }
 
-  /// ⭐ V2.29 — EXÉCUTEUR UNIFORME + BASCULE AUTOMATIQUE D'HÔTE.
+  /// ⭐ V2.29.1 — EXÉCUTEUR UNIFORME + ROUTAGE PAR CHEMIN.
   ///
-  /// Parcourt le pool d'hôtes en commençant par l'hôte ACTIF (mémorisé) ;
-  /// l'URL absolue passée à dio neutralise le baseUrl — même jar de
-  /// cookies, mêmes intercepteurs. Un échec « serveur injoignable »
-  /// ([ApiException.reseauKO]) fait essayer l'hôte suivant : suspension
-  /// Vercel (402/404/page HTML), panne 5xx, réseau coupé… Le succès
-  /// mémorise l'hôte gagnant. Épuisés, tous les hôtes → la DERNIÈRE
-  /// [ApiException] reseauKO (les appelants basculent alors sur leur
-  /// repli hors-ligne CacheLocal/SQLite, inchangé).
-  ///
-  /// [secourir5xx] : false pour les ÉCRITURES (POST/PUT/multipart) — un
-  /// 5xx ne prouve pas que la requête n'a PAS été traitée, on ne la
-  /// rejoue donc PAS sur un autre déploiement (pas de double envoi) ;
-  /// seul un échec sans réponse (connexion/timeout) y est secouru.
+  /// Chaque requête part de l'hôte MÉMORISÉ POUR CE CHEMIN (défaut :
+  /// primaire = Railway) ; l'URL absolue passée à dio neutralise le
+  /// baseUrl — même jar de cookies, mêmes intercepteurs. Un échec
+  /// « serveur injoignable » ([ApiException.reseauKO]) ou un 404 « route
+  /// absente » fait essayer l'hôte suivant :
+  ///   · reseauKO sans réponse (connexion/timeout) → toujours routable ;
+  ///   · 402/404/page HTML/5xx → routable pour les lectures (GET/DELETE) ;
+  ///   · écritures (POST/PUT/multipart) : routable SEULEMENT sans réponse
+  ///     ou sur 404 — un 5xx ne prouve pas que la requête n'a PAS été
+  ///     traitée (pas de double envoi), mais une ROUTE ABSENTE n'a jamais
+  ///     pu la traiter (ex. callback NextAuth sur Railway).
+  /// Le succès mémorise l'hôte gagnant pour CE chemin : les routes servies
+  /// par Railway y restent (indépendance de Vercel), les routes que
+  /// Railway n'a pas encore restent sur le secours Vercel. Les hôtes
+  /// épuisés → la DERNIÈRE [ApiException] reseauKO (les appelants
+  /// basculent alors sur leur repli hors-ligne CacheLocal/SQLite).
   Future<dynamic> _executerJson(
     String path,
     Future<Response<dynamic>> Function(String urlAbsolu) appel, {
@@ -319,24 +316,34 @@ class ApiClient {
   }) async {
     await ensureInitialized();
     if (_urls.isEmpty) _reinitialiserHotes();
+    // ⭐ V2.29.1 — /api/auth/* : le cookie de session NextAuth est lié au
+    // domaine Vercel (Railway n'a ni ce cookie ni le callback) → épinglé.
+    var depart = path.startsWith('/api/auth/')
+        ? _indexHoteAuthent
+        : (_hoteParChemin[path] ?? 0);
+    if (depart < 0 || depart >= _urls.length) depart = 0;
     var derniere = const ApiException('Serveur injoignable', null, true);
     for (var essai = 0; essai < _urls.length; essai++) {
-      final i = (_indexActif + essai) % _urls.length;
+      final i = (depart + essai) % _urls.length;
       try {
         final response = await appel(_urls[i] + path);
         _verifierJson(response);
-        if (i != _indexActif) await _memoriserHoteActif(i);
+        _hoteParChemin[path] = i;
         return response.data;
       } on ApiException catch (e) {
         if (!e.reseauKO) rethrow; // refus applicatif → pas de secours
-        final sansReponse = e.statusCode == null;
-        if (!sansReponse && !secourir5xx) rethrow;
+        final routable = e.statusCode == null ||
+            secourir5xx ||
+            e.statusCode == 404;
+        if (!routable) rethrow;
         derniere = e;
       } on DioException catch (e) {
         final a = _erreurDio(e);
         if (!a.reseauKO) throw a; // refus applicatif → converti uniformément
-        final sansReponse = e.response == null;
-        if (!sansReponse && !secourir5xx) throw a;
+        final routable = e.response == null ||
+            secourir5xx ||
+            a.statusCode == 404;
+        if (!routable) throw a;
         derniere = a;
       }
     }

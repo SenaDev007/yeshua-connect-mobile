@@ -1,16 +1,16 @@
 /// Configuration centrale de l'app Christ Libère.
 ///
-/// ⭐ MÊME BACKEND QUE LE PROJET MÈRE — le dépôt GitHub du mobile est
-/// séparé (`yeshua-connect-mobile`) mais l'application consomme
-/// EXCLUSIVEMENT le backend du projet web `Mouvement-Christ-Libere` :
-/// toutes les routes `/api/*` (auth NextAuth, conversations, appels,
-/// arbitrage multimédia LiveKit → Agora → Daily, Bible, calendrier
-/// biblique…) y sont servies avec la même session que le navigateur.
-/// Aucune donnée n'est stockée ailleurs — Prisma/PostgreSQL du web,
-/// rien de local.
+/// ⭐ MÊME BACKEND QUE LE WEB — le dépôt GitHub du mobile est séparé
+/// (`yeshua-connect-mobile`) mais l'application consomme le backend
+/// RAILWAY de la plateforme (`api.mouvementchristlibere.com`, V3.72),
+/// exactement comme le web quand `NEXT_PUBLIC_USE_BACKEND=true`. Les
+/// routes encore absentes de ce backend (NextAuth, sync du contenu)
+/// sont servies par l'hôte de secours Vercel — cf. `apiBaseUrl` /
+/// `apiFallbackUrls` plus bas. Le tout sans stockage local propre :
+/// PostgreSQL du backend, rien d'autre.
 ///
-/// L'URL est figée sur la production Vercel ; elle peut être surchargée
-/// SANS toucher au code pour brancher un backend local de développement :
+/// Les URLs sont surchargeables SANS toucher au code pour brancher un
+/// backend local de développement :
 ///
 /// ```sh
 /// flutter run --dart-define=API_BASE_URL=http://10.0.2.2:3000
@@ -21,34 +21,39 @@ library;
 class AppConfig {
   AppConfig._();
 
-  /// URL de base de la plateforme (production Vercel) — backend PARTAGÉ
-  /// avec le projet mère `Mouvement-Christ-Libere`.
+  /// ⭐ V2.29.1 — BACKEND PARTAGÉ : l'URL PRIMAIRE est le backend Railway
+  /// officiel de la plateforme (V3.72 « mouvement-christ-libere-backend »),
+  /// le MÊME que celui du web (`NEXT_PUBLIC_API_URL` sur Vercel) :
+  /// https://api.mouvementchristlibere.com
+  ///
+  /// Il sert en direct (vérifié au curl le 08/12/2026) : live
+  /// (`/api/live/active`, `/api/live/next`), messagerie
+  /// (`/api/yeshua-connect/conversations[/:id/messages]`), santé et relais
+  /// email. Les routes qu'il ne sert PAS ENCORE (callback NextAuth
+  /// `/api/auth/callback`, sync du contenu `/api/app/*`, `/api/lives`…)
+  /// basculent automatiquement sur l'hôte de secours — et quand le backend
+  /// les ajoutera, le mobile les utilisera SANS changer une ligne.
   static const String apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'https://mouvement-christ-libere.vercel.app',
+    defaultValue: 'https://api.mouvementchristlibere.com',
   );
 
-  /// ⭐ V2.29 — HÔTES DE SECOURS (résilience backend).
+  /// ⭐ V2.29.1 — HÔTE DE SECOURS par défaut : le déploiement Vercel (API
+  /// Next.js du site). Il sert les routes absentes du backend Railway
+  /// (authentification NextAuth, sync du contenu public, listes de lives) ;
+  /// l'authentification y est TOUJOURS envoyée — le cookie de session
+  /// NextAuth est lié au domaine Vercel, le backend Railway n'a ni ce
+  /// cookie ni le callback de connexion. Si un jour Vercel suspend, les
+  /// routes servies par Railway continuent et le reste passe en mode
+  /// hors-ligne (cache SQLite + session mémorisée).
   ///
-  /// ARCHITECTURE : l'app mobile n'a PAS de backend propre — elle consomme
-  /// l'API Next.js de l'app web (une seule base Prisma/PostgreSQL, une
-  /// seule session NextAuth). Tant que ce backend n'est servi que par
-  /// Vercel, une suspension Vercel (limites dépassées, incident, compte)
-  /// rend l'app muette côté serveur : c'est le point unique de défaillance.
-  ///
-  /// Parade : lister ici un (ou plusieurs) DÉPLOIEMENT(S) DE SECOURS du
-  /// MÊME dépôt web (VPS, Railway, Render, Fly…) sous un domaine que le
-  /// ministère possède. Au premier échec « serveur injoignable », le
-  /// client API bascule automatiquement sur le suivant (et mémorise
-  /// l'hôte actif) ; contenu public, sync et chat public reprennent.
-  ///
-  /// Surchargable SANS toucher au code :
+  /// Surchargable SANS toucher au code (plusieurs URLs séparées par des
+  /// virgules ; sans slash final) :
   ///   flutter build apk --release \
-  ///     --dart-define=API_FALLBACK_URLS=https://api.mouvement-christ-libere.org
-  /// (plusieurs URLs séparées par des virgules ; sans slash final).
+  ///     --dart-define=API_FALLBACK_URLS=https://autre-copie.exemple.org
   static const String apiFallbackUrlsBruts = String.fromEnvironment(
     'API_FALLBACK_URLS',
-    defaultValue: '',
+    defaultValue: 'https://mouvement-christ-libere.vercel.app',
   );
 
   /// Liste des hôtes de secours (URLs séparées par des virgules).
