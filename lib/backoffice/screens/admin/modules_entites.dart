@@ -15,7 +15,9 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../data/api/api_client.dart';
+import '../../core/formulaires_entites.dart';
 import '../../widgets/kit_backoffice.dart';
+import '../../widgets/modal_edition_entite.dart';
 
 /// Configuration d'un module entité (mêmes colonnes que la table web).
 class ConfigEntite {
@@ -25,6 +27,8 @@ class ConfigEntite {
   final String champTitre;
   final String champSousTitre;
   final String? champBadge;
+  /// true = création par la route dédiée create-admin (Utilisateurs).
+  final bool creationAdmin;
 
   const ConfigEntite({
     required this.titre,
@@ -33,7 +37,13 @@ class ConfigEntite {
     required this.champTitre,
     this.champSousTitre = '',
     this.champBadge,
+    this.creationAdmin = false,
   });
+
+  /// ⭐ V2.29.7 — formulaire fidèle au modèle Prisma (création + édition
+  /// + suppression via les modals, comme le back-office web).
+  ConfigFormulaire get formulaire =>
+      entite == 'users' ? kFormulaireUtilisateur : (kFormulairesEntites[entite] ?? const ConfigFormulaire([]));
 }
 
 /// Écran générique de liste d'entité (la table du module web).
@@ -86,12 +96,35 @@ class _ModuleEntiteAdminState extends State<ModuleEntiteAdmin> {
     }
   }
 
+  Future<void> _ouvrirEdition(Map<String, dynamic>? item) async {
+    final modifie = await ouvrirModalEntite(
+      context,
+      entite: widget.config.entite,
+      titreModule: widget.config.titre,
+      formulaire: widget.config.formulaire,
+      item: item,
+      creationAdmin: widget.config.creationAdmin && item == null,
+    );
+    if (modifie) _charger();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final porteurCreation = widget.config.creationAdmin ||
+        (kFormulairesEntites[widget.config.entite]?.creation ?? false);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         BOTitreModule(widget.config.titre, sousTitre: widget.config.sousTitre),
+        if (porteurCreation)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: BOBouton(
+              'Nouveau',
+              onPresser: () => _ouvrirEdition(null),
+              icone: Icons.add,
+            ),
+          ),
         if (_charge)
           const Center(
               child: Padding(
@@ -112,6 +145,7 @@ class _ModuleEntiteAdminState extends State<ModuleEntiteAdmin> {
         ? null
         : e[widget.config.champBadge!];
     return BOCarteListe(
+      onTap: () => _ouvrirEdition(e),
       child: Row(
         children: [
           Expanded(

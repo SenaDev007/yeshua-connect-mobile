@@ -13,6 +13,9 @@
 /// par le client.
 library;
 
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:dio_cookie_manager/dio_cookie_manager.dart';
@@ -490,6 +493,57 @@ class ApiClient {
         // Route absente de CET hôte (404) ou réseau KO → hôte suivant ;
         // refus applicatif → échec réel.
         if (!echecReseau && statut != 404) rethrow;
+        derniere = e;
+      }
+    }
+    throw derniere;
+  }
+
+  /// ⭐ V2.29.7 — POST JSON → OCTETS avec secours multi-hôtes.
+  ///
+  /// Pour les rapports PDF du staff (POST /secretariat/api/rapports,
+  /// POST /tresorerie/api/rapports) : le corps part en JSON, la réponse
+  /// est un document binaire (application/pdf). Même routage que les
+  /// appels JSON (mémoire par chemin, 404/réseau KO → hôte suivant).
+  Future<Uint8List> postOctetsAvecSecours(
+    String chemin,
+    Object body,
+  ) async {
+    await ensureInitialized();
+    if (_urls.isEmpty) _reinitialiserHotes();
+    var depart = _hoteParChemin[chemin] ?? 0;
+    if (depart < 0 || depart >= _urls.length) depart = 0;
+    Object derniere = const ApiException('Serveur injoignable', null, true);
+    for (var essai = 0; essai < _urls.length; essai++) {
+      final i = (depart + essai) % _urls.length;
+      try {
+        final r = await dio.post<List<int>>(
+          _urls[i] + chemin,
+          data: body,
+          options: Options(responseType: ResponseType.bytes),
+        );
+        _hoteParChemin[chemin] = i;
+        return Uint8List.fromList(r.data ?? const <int>[]);
+      } on DioException catch (e) {
+        final statut = e.response?.statusCode;
+        final echecReseau = e.type == DioExceptionType.connectionError ||
+            e.type == DioExceptionType.connectionTimeout ||
+            e.type == DioExceptionType.receiveTimeout ||
+            e.type == DioExceptionType.badCertificate;
+        // Erreur applicative JSON (bytes) → message FR du serveur.
+        if (!echecReseau && statut != 404) {
+          var message = 'Erreur lors de la génération du document.';
+          final donnees = e.response?.data;
+          if (donnees is Uint8List) {
+            try {
+              final json = jsonDecode(utf8.decode(donnees));
+              if (json is Map && json['error'] is String) {
+                message = json['error'] as String;
+              }
+            } catch (_) {/* corps non JSON */}
+          }
+          throw ApiException(message, statut, false);
+        }
         derniere = e;
       }
     }

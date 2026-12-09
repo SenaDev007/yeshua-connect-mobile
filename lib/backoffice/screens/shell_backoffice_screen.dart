@@ -21,7 +21,10 @@ import 'admin/tableau_bord_admin.dart';
 import 'admin/demandes_admin.dart';
 import 'admin/modules_entites.dart';
 import 'admin/modules_specialises.dart';
+import 'admin/stockage_github_screen.dart';
 import 'partages/journal_audit_screen.dart';
+import 'partages/rapports_screen.dart';
+import 'partages/studio_screen.dart';
 import 'secretariat/tableau_bord_secretariat.dart';
 import 'secretariat/demandes_screen.dart';
 import 'secretariat/courrier_screen.dart';
@@ -86,6 +89,8 @@ class _ShellBackofficeScreenState extends State<ShellBackofficeScreen> {
             'Secrétariat & Trésorerie': (_) => const StaffAdminScreen(),
             'Trésorerie (consultation)': (_) => const TableauBordTresorerie(),
             'Stockage R2': (_) => const StockageR2AdminScreen(),
+            'Studio Créatif': (_) => const StudioScreen(prefixeApi: '/admin'),
+            'Stockage GitHub': (_) => const StockageGithubScreen(),
           },
         Espace.secretariat => {
             'Tableau de bord': (_) => const TableauBordSecretariat(),
@@ -93,6 +98,21 @@ class _ShellBackofficeScreenState extends State<ShellBackofficeScreen> {
             'Retraites spirituelles': (_) => const RetraitesSecretariatScreen(),
             'Annonces': (_) => const AnnoncesSecretariatScreen(),
             'Courrier au serviteur': (_) => const CourrierSecretariatScreen(),
+            'Studio Créatif': (_) => const StudioScreen(prefixeApi: '/secretariat'),
+            'Rapports PDF': (_) => const RapportsScreen(
+                prefixeApi: '/secretariat',
+                titreModule: 'Rapports PDF',
+                sousTitre: 'Registres PDF générés par le serveur — '
+                    'demandes de rencontre et annonces du ministère.',
+                types: {'demandes': 'Demandes', 'annonces': 'Annonces'},
+                statuts: {
+                  'RECUE': 'Reçue',
+                  'TRANSMISE': 'Transmise',
+                  'VALIDEE': 'Validée',
+                  'TRAITEE': 'Traitée',
+                  'ARCHIVEE': 'Archivée',
+                },
+              ),
             "Journal d'audit": (_) => const JournalAuditScreen(
                 prefixeApi: '/secretariat', titreModule: "Journal d'audit"),
           },
@@ -101,6 +121,13 @@ class _ShellBackofficeScreenState extends State<ShellBackofficeScreen> {
             'Journal des mouvements': (_) => const TransactionsTresorerieScreen(),
             'Donateurs': (_) => const DonateursTresorerieScreen(),
             'Situation de caisse': (_) => const CaisseTresorerieScreen(),
+            'Rapports financiers': (_) => const RapportsScreen(
+                prefixeApi: '/tresorerie',
+                titreModule: 'Rapports financiers',
+                sousTitre: 'Rapport financier PDF par période et devise '
+                    '(une devise par document — XOF par défaut, V3.88).',
+                devises: ['EUR', 'XOF', 'USD'],
+              ),
             "Journal d'audit": (_) => const JournalAuditScreen(
                 prefixeApi: '/tresorerie', titreModule: "Journal d'audit"),
           },
