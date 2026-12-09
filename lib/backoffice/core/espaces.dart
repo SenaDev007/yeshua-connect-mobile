@@ -4,12 +4,13 @@
 /// (back-office principal, secrétariat, trésorerie) dans l'application —
 /// module par module, page par page — avec le design de l'app de gestion.
 /// Le modal web (WebView) reste disponible tant que la version native
-/// n'est pas validée : les deux cohabitent depuis l'écran « Espaces ».
+/// n'est pas validée : les deux cohabitent depuis l'écran « Espaces »
+/// (chaque module non encore porté s'ouvre dans SA page web exacte).
 ///
 /// CE FICHIER est la source de vérité de la NAVIGATION : chaque section
-/// et chaque module reprend UN POUR UN les libellés de la sidebar web
-/// (src/components/admin/admin-shell.tsx et les layouts staff-space) —
-/// ni plus, ni moins.
+/// et chaque module reprend UN POUR UN les libellés ET les chemins de la
+/// sidebar web (src/components/admin/admin-shell.tsx et les layouts
+/// staff-space) — ni plus, ni moins.
 library;
 
 import 'package:flutter/material.dart';
@@ -58,8 +59,7 @@ extension EspaceX on Espace {
           'Administration du ministère — contenu, médias, membres.',
         Espace.secretariat =>
           'Demandes de rencontre, retraites, annonces, courrier.',
-        Espace.tresorerie =>
-          'Journal financier — hautement confidentiel.',
+        Espace.tresorerie => 'Journal financier — hautement confidentiel.',
       };
 
   IconData get icone => switch (this) {
@@ -69,10 +69,13 @@ extension EspaceX on Espace {
       };
 }
 
-/// Un module de la navigation (un libellé de la sidebar web).
+/// Un module de la navigation : libellé de la sidebar + CHEMIN WEB exact
+/// (ouvre la bonne page dans le WebView de secours tant que le portage
+/// natif du module n'est pas validé).
 class ModuleNav {
   final String label;
-  const ModuleNav(this.label);
+  final String chemin;
+  const ModuleNav(this.label, this.chemin);
 }
 
 /// Une section de la sidebar (titre + modules).
@@ -89,88 +92,92 @@ class SectionNav {
 const Map<Espace, List<SectionNav>> kNavigations = {
   Espace.admin: [
     SectionNav("Vue d'ensemble", [
-      ModuleNav('Dashboard'),
+      ModuleNav('Dashboard', '/admin/dashboard'),
     ]),
     SectionNav('Contenu', [
-      ModuleNav('Serviteurs'),
-      ModuleNav('Biographies'),
-      ModuleNav('Témoignages'),
+      ModuleNav('Serviteurs', '/admin/servants'),
+      ModuleNav('Biographies', '/admin/biographies'),
+      ModuleNav('Témoignages', '/admin/testimonies'),
       // V3.100 — soumissions du site public à valider/rejeter.
-      ModuleNav('Vies transformées'),
-      ModuleNav('Enseignements'),
+      ModuleNav('Vies transformées', '/admin/vie-transformee'),
+      ModuleNav('Enseignements', '/admin/teachings'),
       // V3.45 — bannières du site public (photos + textes).
-      ModuleNav('Sections Hero'),
+      ModuleNav('Sections Hero', '/admin/heroes'),
     ]),
     SectionNav('Média', [
-      ModuleNav('Vidéos'),
-      ModuleNav('Lives'),
+      ModuleNav('Vidéos', '/admin/videos'),
+      ModuleNav('Lives', '/admin/lives'),
       // V3.79 — module Afrika (chantre de l'Éternel).
-      ModuleNav('Adoration & Louanges'),
+      ModuleNav('Adoration & Louanges', '/admin/adoration'),
       // V3.89 — MCL Creative Studio (miniatures & affiches).
-      ModuleNav('Studio Créatif'),
+      ModuleNav('Studio Créatif', '/admin/studio'),
       // V4.26 — multi-comptes YouTube + TikTok par serviteur.
-      ModuleNav('Comptes YouTube'),
-      ModuleNav('Comptes TikTok'),
+      ModuleNav('Comptes YouTube', '/admin/youtube-accounts'),
+      ModuleNav('Comptes TikTok', '/admin/tiktok-accounts'),
       // V4.38 — bibliothèque documentaire (livres gratuits).
-      ModuleNav('Bibliothèque'),
+      ModuleNav('Bibliothèque', '/admin/bibliotheque'),
     ]),
     SectionNav('Communauté', [
-      ModuleNav('Canaux'),
-      ModuleNav('Membres Live'),
-      ModuleNav('Utilisateurs'),
+      ModuleNav('Canaux', '/admin/channels'),
+      ModuleNav('Membres Live', '/admin/live-members'),
+      ModuleNav('Utilisateurs', '/admin/users'),
       // V3.89 — mêmes annonces que le secrétariat (vue partagée).
-      ModuleNav('Annonces'),
+      ModuleNav('Annonces', '/admin/annonces'),
     ]),
     SectionNav('Activité', [
       // V3.74 — réception des demandes transmises par la secrétaire.
-      ModuleNav('Demandes reçues'),
-      ModuleNav('Dons'),
+      ModuleNav('Demandes reçues', '/admin/demandes'),
+      ModuleNav('Dons', '/admin/donations'),
       // V3.83 — FedaPay / Paystack (super admins).
-      ModuleNav('Passerelles de paiement'),
+      ModuleNav('Passerelles de paiement', '/admin/paiements'),
       // V3.2 — les demandes arrivent directement ici (confidentialité).
-      ModuleNav('Intercession'),
-      ModuleNav("Dead Man's Switch"),
+      ModuleNav('Intercession', '/admin/intercession'),
+      ModuleNav("Dead Man's Switch", '/admin/dead-mans-switch'),
     ]),
     SectionNav('Espaces du ministère', [
       // V3.66 — accréditation des sous-domaines.
-      ModuleNav('Secrétariat & Trésorerie'),
-      ModuleNav('Trésorerie (consultation)'),
+      ModuleNav('Secrétariat & Trésorerie', '/admin/staff'),
+      ModuleNav('Trésorerie (consultation)', '/admin/tresorerie'),
     ]),
     SectionNav('Système', [
-      ModuleNav('YouTube Setup'),
-      ModuleNav('Stockage GitHub'),
-      ModuleNav('Stockage R2'),
+      ModuleNav('YouTube Setup', '/admin/youtube-setup'),
+      ModuleNav('Stockage GitHub', '/admin/stockage'),
+      ModuleNav('Stockage R2', '/admin/r2-test'),
     ]),
   ],
   Espace.secretariat: [
     SectionNav("Vue d'ensemble", [
-      ModuleNav('Tableau de bord'),
+      ModuleNav('Tableau de bord', '/secretariat/dashboard'),
     ]),
     SectionNav('Ministère', [
-      ModuleNav('Demandes de rencontre'),
-      ModuleNav('Retraites spirituelles'),
-      ModuleNav('Annonces'),
-      ModuleNav('Courrier au serviteur'),
+      ModuleNav('Demandes de rencontre', '/secretariat/demandes'),
+      ModuleNav('Retraites spirituelles', '/secretariat/retraites'),
+      ModuleNav('Annonces', '/secretariat/annonces'),
+      ModuleNav('Courrier au serviteur', '/secretariat/courrier'),
       // V3.89 — module partagé avec le back-office.
-      ModuleNav('Studio Créatif'),
+      ModuleNav('Studio Créatif', '/secretariat/studio'),
     ]),
     SectionNav('Documents & gouvernance', [
-      ModuleNav('Rapports PDF'),
-      ModuleNav("Journal d'audit"),
+      ModuleNav('Rapports PDF', '/secretariat/rapports'),
+      ModuleNav("Journal d'audit", '/secretariat/audit'),
     ]),
   ],
   Espace.tresorerie: [
     SectionNav("Vue d'ensemble", [
-      ModuleNav('Tableau de bord'),
+      ModuleNav('Tableau de bord', '/tresorerie/dashboard'),
     ]),
     SectionNav('Comptabilité', [
-      ModuleNav('Journal des mouvements'),
-      ModuleNav('Donateurs'),
-      ModuleNav('Situation de caisse'),
+      ModuleNav('Journal des mouvements', '/tresorerie/transactions'),
+      ModuleNav('Donateurs', '/tresorerie/donateurs'),
+      ModuleNav('Situation de caisse', '/tresorerie/caisse'),
     ]),
     SectionNav('Documents & gouvernance', [
-      ModuleNav('Rapports financiers'),
-      ModuleNav("Journal d'audit"),
+      ModuleNav('Rapports financiers', '/tresorerie/rapports'),
+      ModuleNav("Journal d'audit", '/tresorerie/audit'),
     ]),
   ],
 };
+
+/// URL web complète d'un module (page exacte, pour le repli WebView).
+String urlWebModule(Espace espace, ModuleNav module) =>
+    'https://${espace.sousDomaine}${module.chemin}';

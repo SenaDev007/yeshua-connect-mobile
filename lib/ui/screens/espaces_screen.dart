@@ -25,6 +25,10 @@ library;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../backoffice/core/espaces.dart' as bo;
+import '../../backoffice/core/session_backoffice.dart';
+import '../../backoffice/screens/connexion_backoffice_screen.dart';
+import '../../backoffice/screens/shell_backoffice_screen.dart';
 import '../../core/theme/app_colors.dart';
 import '../widgets/ornements.dart';
 import 'espace_web_screen.dart';
@@ -36,11 +40,16 @@ class _Espace {
   final String description;
   final IconData icone;
 
+  /// ⭐ V2.29.4 — l'espace back-office NATIF correspondant (version
+  /// Flutter du panel — cohabite avec la WebView jusqu'à validation).
+  final bo.Espace natif;
+
   const _Espace({
     required this.titre,
     required this.sousDomaine,
     required this.description,
     required this.icone,
+    required this.natif,
   });
 
   /// URL d'entrée : le proxy web redirige « / » vers /<espace>/dashboard
@@ -54,18 +63,21 @@ const List<_Espace> _espaces = [
     sousDomaine: 'admin.mouvementchristlibere.com',
     description: 'Administration du ministère — contenu, médias, membres.',
     icone: Icons.admin_panel_settings_outlined,
+    natif: bo.Espace.admin,
   ),
   _Espace(
     titre: 'Secrétariat',
     sousDomaine: 'secretariat.mouvementchristlibere.com',
-    description: 'Demandes reçues, rendez-vous, retraite spirituelle.',
-    icone: Icons.business_center_outlined,
+    description: 'Demandes de rencontre, rendez-vous, retraite spirituelle, annonces',
+    icone: Icons.support_agent_outlined,
+    natif: bo.Espace.secretariat,
   ),
   _Espace(
     titre: 'Trésorerie',
     sousDomaine: 'tresorerie.mouvementchristlibere.com',
-    description: 'Journal financier et suivi des dons — accès confidentiel.',
+    description: 'Journal financier — hautement confidentiel.',
     icone: Icons.account_balance_wallet_outlined,
+    natif: bo.Espace.tresorerie,
   ),
 ];
 
@@ -113,11 +125,37 @@ class EspacesScreen extends StatelessWidget {
           const TraitLumineux(largeur: 150, epaisseur: 2),
           const SizedBox(height: 14),
           // ── Les trois portes d'entrée ──
-          for (final espace in _espaces)
+          for (final espace in _espaces) ...[
             _CarteEspace(
               espace: espace,
               onTap: () => _ouvrirEspace(context, espace),
             ),
+            // ⭐ V2.29.4 — VERSION NATIVE (Flutter) : le même panel
+            // reproduit module par module, pages et modals. Coexiste avec
+            // la version web jusqu'à validation du pasteur ; la session
+            // reste ouverte d'un lancement à l'autre, comme la WebView.
+            Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: OutlinedButton.icon(
+                onPressed: () => _ouvrirNatif(context, espace),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.violetRoyal,
+                  side: BorderSide(
+                      color: AppColors.violetHalo.withValues(alpha: 0.45)),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                ),
+                icon: const Icon(Icons.flutter_dash, size: 17),
+                label: Text(
+                  'Version native ${espace.titre} — Flutter (bêta)',
+                  style: const TextStyle(
+                      fontSize: 12.5, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 20),
           // ── Note de sécurité ──
           Container(
@@ -171,6 +209,20 @@ class EspacesScreen extends StatelessWidget {
         hote: espace.sousDomaine,
       ),
     );
+  }
+
+  /// ⭐ V2.29.4 — ouvre la VERSION NATIVE d'un espace : session déjà
+  /// ouverte → directement le shell (comme la WebView qui rouvre
+  /// l'espace sans re-connexion) ; sinon l'écran de connexion staff.
+  Future<void> _ouvrirNatif(BuildContext context, _Espace espace) async {
+    await AuthBackoffice.instance.restaurer();
+    if (!context.mounted) return;
+    final session = AuthBackoffice.instance.sessionDe(espace.natif);
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => (session != null)
+          ? ShellBackofficeScreen(espace: espace.natif, session: session)
+          : ConnexionBackofficeScreen(espace: espace.natif),
+    ));
   }
 }
 
