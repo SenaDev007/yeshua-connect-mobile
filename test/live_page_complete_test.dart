@@ -162,6 +162,15 @@ void main() {
       // ne se résout pas toujours dans un budget de pumps fixes quand la
       // suite complète tourne en parallèle (flakiness constatée).
       if (jusquA != null && find.text(jusquA).evaluate().isNotEmpty) break;
+      // ⭐ Fenêtre runAsync : le cookie jar écrit de VRAIS fichiers (I/O
+      // système) — sous FakeAsync, ces futures ne se résolvent que si le
+      // vrai event loop avance. Une courte fenêtre toutes les ~1 s de
+      // pumps rend le test déterministe, y compris au tout premier run
+      // à froid (cache pub + compilation) de la suite complète.
+      if (t % 1000 == 0) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)));
+      }
     }
     final textes = tester
         .widgetList<Text>(find.byType(Text))

@@ -119,6 +119,14 @@ class ApiClient {
     _hoteParChemin.clear();
   }
 
+  /// ⭐ V2.29.9 — hôte porteur de l'authent NextAuth (déploiement Vercel).
+  /// Sert à afficher l'URI de redirection OAuth à déclarer dans Google
+  /// Cloud Console (module YouTube Setup du back-office natif).
+  String get hoteAuthent {
+    if (_urls.isEmpty) _reinitialiserHotes();
+    return _urls[_indexHoteAuthent.clamp(0, _urls.length - 1)];
+  }
+
   Dio get dio {
     final d = _dio;
     if (d == null) {
@@ -427,6 +435,43 @@ class ApiClient {
     try {
       // Dio envoie un List<int> tel quel en corps binaire.
       await dioNu.put<void>(url, data: octets);
+    } on DioException catch (e) {
+      throw _erreurDio(e);
+    } finally {
+      dioNu.close();
+    }
+  }
+
+  /// ⭐ V2.29.9 — PUT binaire d'UN morceau d'upload multipart vers R2
+  /// (URL pré-signée absolue) avec progression et retour de l'ETag.
+  /// Dio NUD comme [putOctetsVersUrl] ; l'ETag renvoyé par R2 est
+  /// exigé par l'assemblage (action « complete » du protocole multipart).
+  Future<String> putMorceauEtEtag(
+    String url,
+    List<int> octets, {
+    void Function(int envoyes, int total)? progression,
+  }) async {
+    final dioNu = Dio(BaseOptions(
+      connectTimeout: const Duration(seconds: 30),
+      receiveTimeout: const Duration(minutes: 30),
+      sendTimeout: const Duration(minutes: 30),
+      // PAS de Content-Type explicite : la signature S3 ne le couvre pas.
+      validateStatus: (status) => status != null && status >= 200 && status < 300,
+    ));
+    try {
+      final reponse = await dioNu.put<String>(
+        url,
+        // Corps binaire d'UN morceau (~8 Mo) — dio pose le Content-Length
+        // (requis par la signature S3) ; pas de Transfer-Encoding chunked.
+        data: octets,
+        options: Options(responseType: ResponseType.plain),
+        onSendProgress: progression,
+      );
+      final etag = reponse.headers.value('etag');
+      if (etag == null || etag.isEmpty) {
+        throw Exception('ETag absent de la réponse R2 (assemblage impossible)');
+      }
+      return etag;
     } on DioException catch (e) {
       throw _erreurDio(e);
     } finally {

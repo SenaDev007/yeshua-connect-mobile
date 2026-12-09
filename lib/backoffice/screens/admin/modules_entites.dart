@@ -49,8 +49,15 @@ class ConfigEntite {
 /// Écran générique de liste d'entité (la table du module web).
 class ModuleEntiteAdmin extends StatefulWidget {
   final ConfigEntite config;
+  /// ⭐ V2.29.9 — actions d'en-tête propres à un module (Vidéos :
+  /// synchros YouTube/TikTok, upload fichier, suppression en masse).
+  /// [rafraichir] recharge la liste (renvoyer le widget avec un
+  /// ScaffoldMessenger pour les retours utilisateur).
+  final List<Widget> Function(BuildContext context, VoidCallback rafraichir)?
+      construireActions;
 
-  const ModuleEntiteAdmin({super.key, required this.config});
+  const ModuleEntiteAdmin(
+      {super.key, required this.config, this.construireActions});
 
   @override
   State<ModuleEntiteAdmin> createState() => _ModuleEntiteAdminState();
@@ -123,6 +130,15 @@ class _ModuleEntiteAdminState extends State<ModuleEntiteAdmin> {
               'Nouveau',
               onPresser: () => _ouvrirEdition(null),
               icone: Icons.add,
+            ),
+          ),
+        if (widget.construireActions != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: widget.construireActions!(context, _charger),
             ),
           ),
         if (_charge)

@@ -33,6 +33,7 @@ import 'secretariat/retraites_screen.dart';
 import 'tresorerie/tableau_bord_tresorerie.dart';
 import 'tresorerie/comptabilite_screens.dart';
 import 'module_web_screen.dart';
+import 'admin/modules_specialises_extra.dart';
 
 class ShellBackofficeScreen extends StatefulWidget {
   final Espace espace;
@@ -65,12 +66,17 @@ class _ShellBackofficeScreenState extends State<ShellBackofficeScreen> {
                 config: kModulesEntitesAdmin[2]),
             'Enseignements': (_) => ModuleEntiteAdmin(
                 config: kModulesEntitesAdmin[3]),
-            'Vidéos': (_) => ModuleEntiteAdmin(
-                config: kModulesEntitesAdmin[4]),
+            // ⭐ V2.29.9 — module Vidéos enrichi (synchros YouTube/TikTok,
+            // upload fichier par tranches, suppression en masse).
+            'Vidéos': (_) => const VideosAdminScreen(),
             'Lives': (_) => ModuleEntiteAdmin(
                 config: kModulesEntitesAdmin[5]),
             'Canaux': (_) => ModuleEntiteAdmin(
                 config: kModulesEntitesAdmin[6]),
+            // ⭐ V2.29.9 — derniers modules web portés en natif.
+            'Vies transformées': (_) => const ViesTransformeeAdminScreen(),
+            'Membres Live': (_) => const MembresLiveAdminScreen(),
+            'YouTube Setup': (_) => const YouTubeSetupAdminScreen(),
             'Dons': (_) => ModuleEntiteAdmin(
                 config: kModulesEntitesAdmin[7]),
             'Sections Hero': (_) => ModuleEntiteAdmin(
