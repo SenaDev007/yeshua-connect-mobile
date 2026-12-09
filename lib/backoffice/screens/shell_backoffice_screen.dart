@@ -18,11 +18,16 @@ import '../../core/theme/app_colors.dart';
 import '../core/espaces.dart';
 import '../core/session_backoffice.dart';
 import 'admin/tableau_bord_admin.dart';
+import 'admin/demandes_admin.dart';
+import 'admin/modules_entites.dart';
+import 'partages/journal_audit_screen.dart';
 import 'secretariat/tableau_bord_secretariat.dart';
 import 'secretariat/demandes_screen.dart';
 import 'secretariat/courrier_screen.dart';
 import 'secretariat/annonces_screen.dart';
+import 'secretariat/retraites_screen.dart';
 import 'tresorerie/tableau_bord_tresorerie.dart';
+import 'tresorerie/comptabilite_screens.dart';
 import 'module_web_screen.dart';
 
 class ShellBackofficeScreen extends StatefulWidget {
@@ -48,15 +53,46 @@ class _ShellBackofficeScreenState extends State<ShellBackofficeScreen> {
   Map<String, WidgetBuilder> get _portes => switch (widget.espace) {
         Espace.admin => {
             'Dashboard': (_) => const TableauBordAdmin(),
+            'Serviteurs': (_) => ModuleEntiteAdmin(
+                config: kModulesEntitesAdmin[0]),
+            'Biographies': (_) => ModuleEntiteAdmin(
+                config: kModulesEntitesAdmin[1]),
+            'Témoignages': (_) => ModuleEntiteAdmin(
+                config: kModulesEntitesAdmin[2]),
+            'Enseignements': (_) => ModuleEntiteAdmin(
+                config: kModulesEntitesAdmin[3]),
+            'Vidéos': (_) => ModuleEntiteAdmin(
+                config: kModulesEntitesAdmin[4]),
+            'Lives': (_) => ModuleEntiteAdmin(
+                config: kModulesEntitesAdmin[5]),
+            'Canaux': (_) => ModuleEntiteAdmin(
+                config: kModulesEntitesAdmin[6]),
+            'Dons': (_) => ModuleEntiteAdmin(
+                config: kModulesEntitesAdmin[7]),
+            'Sections Hero': (_) => ModuleEntiteAdmin(
+                config: kModulesEntitesAdmin[8]),
+            'Intercession': (_) => ModuleEntiteAdmin(
+                config: kModulesEntitesAdmin[9]),
+            'Utilisateurs': (_) => const UtilisateursAdminScreen(),
+            'Demandes reçues': (_) => const DemandesAdminScreen(),
+            'Annonces': (_) => const AnnoncesSecretariatScreen(prefixeApi: '/admin'),
           },
         Espace.secretariat => {
             'Tableau de bord': (_) => const TableauBordSecretariat(),
             'Demandes de rencontre': (_) => const DemandesSecretariatScreen(),
-            'Courrier au serviteur': (_) => const CourrierSecretariatScreen(),
+            'Retraites spirituelles': (_) => const RetraitesSecretariatScreen(),
             'Annonces': (_) => const AnnoncesSecretariatScreen(),
+            'Courrier au serviteur': (_) => const CourrierSecretariatScreen(),
+            "Journal d'audit": (_) => const JournalAuditScreen(
+                prefixeApi: '/secretariat', titreModule: "Journal d'audit"),
           },
         Espace.tresorerie => {
             'Tableau de bord': (_) => const TableauBordTresorerie(),
+            'Journal des mouvements': (_) => const TransactionsTresorerieScreen(),
+            'Donateurs': (_) => const DonateursTresorerieScreen(),
+            'Situation de caisse': (_) => const CaisseTresorerieScreen(),
+            "Journal d'audit": (_) => const JournalAuditScreen(
+                prefixeApi: '/tresorerie', titreModule: "Journal d'audit"),
           },
       };
 

@@ -13,7 +13,13 @@ import '../../../data/api/api_client.dart';
 import '../../widgets/kit_backoffice.dart';
 
 class AnnoncesSecretariatScreen extends StatefulWidget {
-  const AnnoncesSecretariatScreen({super.key});
+  /// Préfixe API de l'espace : /secretariat (module Annonces du
+  /// secrétariat) ou /admin (module Annonces du back-office) — la vue est
+  /// PARTAGÉE côté web (annonces-view.tsx), les deux espaces gèrent les
+  /// MÊMES annonces du ministère.
+  final String prefixeApi;
+
+  const AnnoncesSecretariatScreen({super.key, this.prefixeApi = '/secretariat'});
 
   @override
   State<AnnoncesSecretariatScreen> createState() =>
@@ -38,7 +44,8 @@ class _AnnoncesSecretariatScreenState extends State<AnnoncesSecretariatScreen> {
       _erreur = null;
     });
     try {
-      final data = await ApiClient.instance.getJson('/secretariat/api/annonces');
+      final data =
+          await ApiClient.instance.getJson('${widget.prefixeApi}/api/annonces');
       if (!mounted) return;
       // Le handler partagé renvoie soit une liste, soit {items, total}.
       if (data is List) {
