@@ -20,6 +20,7 @@ import '../core/session_backoffice.dart';
 import 'admin/tableau_bord_admin.dart';
 import 'admin/demandes_admin.dart';
 import 'admin/modules_entites.dart';
+import 'admin/modules_specialises.dart';
 import 'partages/journal_audit_screen.dart';
 import 'secretariat/tableau_bord_secretariat.dart';
 import 'secretariat/demandes_screen.dart';
@@ -76,6 +77,15 @@ class _ShellBackofficeScreenState extends State<ShellBackofficeScreen> {
             'Utilisateurs': (_) => const UtilisateursAdminScreen(),
             'Demandes reçues': (_) => const DemandesAdminScreen(),
             'Annonces': (_) => const AnnoncesSecretariatScreen(prefixeApi: '/admin'),
+            'Adoration & Louanges': (_) => const AdorationAdminScreen(),
+            'Comptes YouTube': (_) => const ComptesReseauxAdminScreen(youtube: true),
+            'Comptes TikTok': (_) => const ComptesReseauxAdminScreen(youtube: false),
+            'Bibliothèque': (_) => const BibliothequeAdminScreen(),
+            'Passerelles de paiement': (_) => const PaiementsAdminScreen(),
+            "Dead Man's Switch": (_) => const DeadMansSwitchAdminScreen(),
+            'Secrétariat & Trésorerie': (_) => const StaffAdminScreen(),
+            'Trésorerie (consultation)': (_) => const TableauBordTresorerie(),
+            'Stockage R2': (_) => const StockageR2AdminScreen(),
           },
         Espace.secretariat => {
             'Tableau de bord': (_) => const TableauBordSecretariat(),
