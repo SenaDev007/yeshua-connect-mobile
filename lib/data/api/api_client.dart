@@ -420,6 +420,82 @@ class ApiClient {
     }
   }
 
+  /// ⭐ V2.29.3 — URL absolue de l'hôte qui SERT réellement [chemin].
+  ///
+  /// Nécessaire pour les téléchargements SYSTÈMES (flutter_downloader sur
+  /// Android) qui reçoivent une URL unique et ne peuvent pas basculer
+  /// d'hôte : le backend Railway ne sert pas encore /api/books/* (404
+  /// vérifié) alors que l'API Next.js du site si. Sonde légère HEAD :
+  /// 404 = route absente de CET hôte → hôte suivant ; 405 = route
+  /// présente (méthode refusée) → hôte valide ; 2xx/3xx → hôte valide.
+  /// Le résultat est mémorisé comme pour les appels JSON (_hoteParChemin).
+  Future<String> urlServante(String chemin) async {
+    await ensureInitialized();
+    if (_urls.isEmpty) _reinitialiserHotes();
+    final memoire = _hoteParChemin[chemin];
+    if (memoire != null && memoire >= 0 && memoire < _urls.length) {
+      return _urls[memoire] + chemin;
+    }
+    for (var i = 0; i < _urls.length; i++) {
+      try {
+        await dio.head<dynamic>(_urls[i] + chemin);
+        _hoteParChemin[chemin] = i;
+        return _urls[i] + chemin;
+      } on DioException catch (e) {
+        final s = e.response?.statusCode;
+        if (s != null && (s < 400 || s == 405)) {
+          _hoteParChemin[chemin] = i;
+          return _urls[i] + chemin;
+        }
+        // 404 (route absente), 5xx, réseau KO → hôte suivant.
+      }
+    }
+    // Aucun hôte ne sert cette route : renvoyer le primaire — l'appelant
+    // garde son repli (URL brute du stockage) et l'échec est clair.
+    return _urls[0] + chemin;
+  }
+
+  /// ⭐ V2.29.3 — TÉLÉCHARGEMENT DE FICHIER avec secours multi-hôtes.
+  ///
+  /// Même routage que les appels JSON : [chemin] est essayé sur l'hôte
+  /// mémorisé pour ce chemin (défaut : primaire Railway), puis sur les
+  /// hôtes suivants en cas d'échec réseau ou de 404 « route absente ».
+  /// Un refus applicatif (401/403…) reste un échec réel — pas de bascule.
+  Future<void> telechargerAvecSecours(
+    String chemin,
+    String cheminFichier, {
+    void Function(int recus, int total)? onProgress,
+  }) async {
+    await ensureInitialized();
+    if (_urls.isEmpty) _reinitialiserHotes();
+    var depart = _hoteParChemin[chemin] ?? 0;
+    if (depart < 0 || depart >= _urls.length) depart = 0;
+    Object derniere = const ApiException('Serveur injoignable', null, true);
+    for (var essai = 0; essai < _urls.length; essai++) {
+      final i = (depart + essai) % _urls.length;
+      try {
+        await dio.download(
+          _urls[i] + chemin,
+          cheminFichier,
+          onReceiveProgress: onProgress,
+        );
+        _hoteParChemin[chemin] = i;
+        return;
+      } on DioException catch (e) {
+        final statut = e.response?.statusCode;
+        final echecReseau = e.type == DioExceptionType.connectionError ||
+            e.type == DioExceptionType.connectionTimeout ||
+            e.type == DioExceptionType.receiveTimeout ||
+            e.type == DioExceptionType.badCertificate;
+        // Route absente de CET hôte (404) ou réseau KO → hôte suivant ;
+        // refus applicatif → échec réel.
+        if (!echecReseau && statut != 404) rethrow;
+        derniere = e;
+      }
+    }
+    throw derniere;
+  }
+
   /// ⭐ V1.8 — Erreur Dio → `ApiException` avec flag `reseauKO` (échec
   /// réseau/serveur) : la base du repli hors-ligne.
   ///

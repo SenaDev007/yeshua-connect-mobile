@@ -41,7 +41,12 @@ Map<String, dynamic> _liveReel() => <String, dynamic>{
       'id': _idLive,
       'title': "Temps de prière et d'exhortation",
       'description': 'Une soirée de prière et d\'exhortation avec le serviteur.',
-      'scheduledAt': '2026-12-09T21:30:00.000Z',
+      // ⭐ FIX V2.29.3 — date ANCRÉE LOIN DANS LE FUTUR : la fixture
+      // portait « aujourd'hui + 6 j » (écrite le 03/12/2026 → 09/12/2026
+      // 21:30Z) et le test a cassé le jour où la date réelle l'a rattrapée.
+      // Un test de page « live programmé » doit rester programmé pour
+      // toujours → 2030, quel que soit le jour de l'exécution.
+      'scheduledAt': '2030-01-20T18:30:00.000Z',
       'startedAt': '2026-12-03T18:40:35.446Z',
       'endedAt': '2026-12-03T18:43:35.412Z',
       'status': 'SCHEDULED',

@@ -33,7 +33,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
-import '../../core/config/app_config.dart';
 import '../../core/theme/app_colors.dart';
 import '../../data/api/api_client.dart';
 import '../../data/models/book_model.dart';
@@ -1107,8 +1106,12 @@ class _LecteurLivreScreen extends StatelessWidget {
 
     // Sans ?dl=1 → le proxy NE compte PAS : le comptage passe par la
     // confirmation après réception vérifiée (étape ④).
+    // ⭐ V2.29.3 — l'URL passe par le pool d'hôtes : le backend Railway
+    // ne sert pas /api/books/* (404) → urlServante() sonde et mémorise
+    // l'hôte qui sert la route (API Next.js), pour flutter_downloader
+    // qui exige une URL unique.
     final urlSansComptage =
-        '${AppConfig.apiBaseUrl}/api/books/${book.id}/file?dl=0';
+        await ApiClient.instance.urlServante('/api/books/${book.id}/file?dl=0');
     final nomPropre = nomFichierPdfPropre(book.title);
 
     // ── ② Android : flutter_downloader — statut SURVEILLÉ ──
@@ -1226,10 +1229,12 @@ class _LecteurLivreScreen extends StatelessWidget {
     Overlay.of(context).insert(progression);
 
     try {
-      await Dio().download(
-        urlSansComptage,
+      // ⭐ V2.29.3 — téléchargement routé par le pool (Railway 404 →
+      // API Next.js) avec le même repli que les appels JSON.
+      await ApiClient.instance.telechargerAvecSecours(
+        '/api/books/${book.id}/file?dl=0',
         chemin,
-        onReceiveProgress: (recus, total) {
+        onProgress: (recus, total) {
           if (total > 0) {
             avancement = recus / total;
             rafraichir();
@@ -1370,11 +1375,12 @@ class _PdfViewerState extends State<_PdfViewer> {
       // statistiques (route proxy ?dl=1 du site). Réouverture depuis le
       // cache (ci-dessus) ne re-compte pas. Repli sur l'URL brute si le
       // proxy est momentanément indisponible.
+      // ⭐ V2.29.3 — téléchargement routé par le pool d'hôtes.
       try {
-        await Dio().download(
-          '${AppConfig.apiBaseUrl}/api/books/${widget.bookId}/file?dl=1',
+        await ApiClient.instance.telechargerAvecSecours(
+          '/api/books/${widget.bookId}/file?dl=1',
           chemin,
-          onReceiveProgress: (recus, total) {
+          onProgress: (recus, total) {
             if (total > 0 && mounted) {
               setState(() => _avancement = recus / total);
             }
