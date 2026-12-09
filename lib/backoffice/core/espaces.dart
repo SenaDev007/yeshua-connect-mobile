@@ -3,9 +3,9 @@
 /// Demande du pasteur : reproduire EXACTEMENT les trois panels web
 /// (back-office principal, secrétariat, trésorerie) dans l'application —
 /// module par module, page par page — avec le design de l'app de gestion.
-/// Le modal web (WebView) reste disponible tant que la version native
-/// n'est pas validée : les deux cohabitent depuis l'écran « Espaces »
-/// (chaque module non encore porté s'ouvre dans SA page web exacte).
+/// ⭐ V2.29.11 — l'encapsulation web est RETIRÉE : tous les modules sont
+/// portés en natif Flutter et s'ouvrent dans le shell back-office (plus
+/// aucun WebView dans les espaces privés).
 ///
 /// CE FICHIER est la source de vérité de la NAVIGATION : chaque section
 /// et chaque module reprend UN POUR UN les libellés ET les chemins de la
@@ -69,9 +69,9 @@ extension EspaceX on Espace {
       };
 }
 
-/// Un module de la navigation : libellé de la sidebar + CHEMIN WEB exact
-/// (ouvre la bonne page dans le WebView de secours tant que le portage
-/// natif du module n'est pas validé).
+/// Un module de la navigation : libellé de la sidebar + chemin web exact
+/// (identifiant de route — l'écran natif correspondant est câblé dans le
+/// shell via son libellé).
 class ModuleNav {
   final String label;
   final String chemin;
@@ -119,8 +119,6 @@ const Map<Espace, List<SectionNav>> kNavigations = {
       // V4.26 — multi-comptes YouTube + TikTok par serviteur.
       ModuleNav('Comptes YouTube', '/admin/youtube-accounts'),
       ModuleNav('Comptes TikTok', '/admin/tiktok-accounts'),
-      // V4.38 — bibliothèque documentaire (livres gratuits).
-      ModuleNav('Bibliothèque', '/admin/bibliotheque'),
     ]),
     SectionNav('Communauté', [
       ModuleNav('Canaux', '/admin/channels'),
@@ -182,7 +180,3 @@ const Map<Espace, List<SectionNav>> kNavigations = {
     ]),
   ],
 };
-
-/// URL web complète d'un module (page exacte, pour le repli WebView).
-String urlWebModule(Espace espace, ModuleNav module) =>
-    'https://${espace.sousDomaine}${module.chemin}';

@@ -9,21 +9,16 @@
 ///   · tresorerie.mouvementchristlibere.com  → trésorerie (journal
 ///     financier — hautement confidentiel)
 ///
-/// La VERSION WEB de chaque espace est ENCAPSULÉE dans l'application
-/// (WebView plein écran — EspaceWebScreen) : la page de connexion officielle
-/// s'affiche, l'admin/la secrétaire/le trésorier entre ses identifiants
-/// UNE fois et la session reste enregistrée (cookies persistants du
-/// WebView) — ensuite, l'espace s'ouvre directement avec TOUTES ses
-/// fonctionnalités, exactement comme sur un navigateur.
-///
-/// Aucune donnée n'est réinventée côté Flutter : c'est le même code web,
-/// les mêmes sessions (cookie `admin_session` propre à chaque hôte), les
-/// mêmes rôles — la moindre évolution du web est immédiatement disponible
-/// dans l'app sans nouvelle publication.
+/// ⭐ V2.29.11 — LES VERSIONS NATIVES FLUTTER SONT VALIDÉES : l'ancienne
+/// encapsulation web (WebView plein écran — EspaceWebScreen) est RETIRÉE.
+/// Chaque carte ouvre directement le panel natif de son espace : le shell
+/// back-office reproduit module par module la sidebar web (tous les
+/// modules portés, y compris les uploads de fichiers), la connexion staff
+/// est l'écran officiel natif (même API, même cookie `admin_session` par
+/// hôte, mêmes rôles) et la session reste ouverte 8 h, comme côté web.
 library;
 
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../backoffice/core/espaces.dart' as bo;
 import '../../backoffice/core/session_backoffice.dart';
@@ -31,7 +26,6 @@ import '../../backoffice/screens/connexion_backoffice_screen.dart';
 import '../../backoffice/screens/shell_backoffice_screen.dart';
 import '../../core/theme/app_colors.dart';
 import '../widgets/ornements.dart';
-import 'espace_web_screen.dart';
 
 /// Une porte d'entrée d'espace privé (nom, sous-domaine, icône, rôle).
 class _Espace {
@@ -40,8 +34,7 @@ class _Espace {
   final String description;
   final IconData icone;
 
-  /// ⭐ V2.29.4 — l'espace back-office NATIF correspondant (version
-  /// Flutter du panel — cohabite avec la WebView jusqu'à validation).
+  /// L'espace back-office NATIF correspondant (version Flutter complète).
   final bo.Espace natif;
 
   const _Espace({
@@ -51,10 +44,6 @@ class _Espace {
     required this.icone,
     required this.natif,
   });
-
-  /// URL d'entrée : le proxy web redirige « / » vers /<espace>/dashboard
-  /// (ou la page de connexion si aucune session n'est enregistrée).
-  String get url => 'https://$sousDomaine/';
 }
 
 const List<_Espace> _espaces = [
@@ -112,8 +101,8 @@ class EspacesScreen extends StatelessWidget {
         children: [
           const Text(
             'Les espaces internes du ministère, directement dans '
-            'l\'application — la version web complète est ouverte ici même, '
-            'avec la page de connexion officielle de chaque espace.',
+            'l\'application — panels natifs complets, module par module, '
+            'avec la connexion officielle de chaque espace.',
             style: TextStyle(
               color: AppColors.encreSecondaire,
               fontSize: 13,
@@ -126,33 +115,14 @@ class EspacesScreen extends StatelessWidget {
           const SizedBox(height: 14),
           // ── Les trois portes d'entrée ──
           for (final espace in _espaces) ...[
-            _CarteEspace(
-              espace: espace,
-              onTap: () => _ouvrirEspace(context, espace),
-            ),
-            // ⭐ V2.29.4 — VERSION NATIVE (Flutter) : le même panel
-            // reproduit module par module, pages et modals. Coexiste avec
-            // la version web jusqu'à validation du pasteur ; la session
-            // reste ouverte d'un lancement à l'autre, comme la WebView.
+            // ⭐ V2.29.11 — la carte ouvre DIRECTEMENT le panel natif
+            // Flutter (l'encapsulation web est retirée) ; la session
+            // reste ouverte d'un lancement à l'autre.
             Padding(
               padding: const EdgeInsets.only(bottom: 14),
-              child: OutlinedButton.icon(
-                onPressed: () => _ouvrirNatif(context, espace),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.violetRoyal,
-                  side: BorderSide(
-                      color: AppColors.violetHalo.withValues(alpha: 0.45)),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12)),
-                ),
-                icon: const Icon(Icons.flutter_dash, size: 17),
-                label: Text(
-                  'Version native ${espace.titre} — Flutter (bêta)',
-                  style: const TextStyle(
-                      fontSize: 12.5, fontWeight: FontWeight.w700),
-                ),
+              child: _CarteEspace(
+                espace: espace,
+                onTap: () => _ouvrirNatif(context, espace),
               ),
             ),
           ],
@@ -179,7 +149,7 @@ class EspacesScreen extends StatelessWidget {
                 const Expanded(
                   child: Text(
                     'Accès réservé aux responsables autorisés. La connexion '
-                    'se fait sur la page officielle de chaque espace ; vos '
+                    'passe par l\'API officielle de chaque espace ; vos '
                     'identifiants ne transitent jamais par autre chose que '
                     'le site sécurisé du ministère, et la session reste '
                     'ouverte jusqu\'à votre déconnexion.',
@@ -198,22 +168,8 @@ class EspacesScreen extends StatelessWidget {
     );
   }
 
-  void _ouvrirEspace(BuildContext context, _Espace espace) {
-    // go_router pousse l'écran WebView plein écran au-dessus de tout —
-    // le retour (flèche) ramène ici.
-    GoRouter.of(context).push(
-      '/app/espaces/web',
-      extra: EspaceWebParams(
-        titre: espace.titre,
-        url: espace.url,
-        hote: espace.sousDomaine,
-      ),
-    );
-  }
-
-  /// ⭐ V2.29.4 — ouvre la VERSION NATIVE d'un espace : session déjà
-  /// ouverte → directement le shell (comme la WebView qui rouvre
-  /// l'espace sans re-connexion) ; sinon l'écran de connexion staff.
+  /// Ouvre l'espace NATIF : session déjà ouverte → directement le shell ;
+  /// sinon l'écran de connexion staff (écran officiel natif du ministère).
   Future<void> _ouvrirNatif(BuildContext context, _Espace espace) async {
     await AuthBackoffice.instance.restaurer();
     if (!context.mounted) return;
