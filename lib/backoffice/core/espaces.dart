@@ -109,6 +109,11 @@ const Map<Espace, List<SectionNav>> kNavigations = {
       ModuleNav('Lives', '/admin/lives'),
       // V3.79 — module Afrika (chantre de l'Éternel).
       ModuleNav('Adoration & Louanges', '/admin/adoration'),
+      // ⭐ V2.29.10 — modules à fichiers portés en natif (parité web :
+      // admin-shell.tsx — Galerie, Communauté, Bibliothèque).
+      ModuleNav('Galerie', '/admin/galerie'),
+      ModuleNav('Communauté', '/admin/communaute'),
+      ModuleNav('Bibliothèque', '/admin/bibliotheque'),
       // V3.89 — MCL Creative Studio (miniatures & affiches).
       ModuleNav('Studio Créatif', '/admin/studio'),
       // V4.26 — multi-comptes YouTube + TikTok par serviteur.

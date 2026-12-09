@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 import '../../data/api/api_client.dart';
 import '../core/formulaires_entites.dart';
+import '../core/choisir_image.dart';
 import '../widgets/kit_backoffice.dart';
 
 /// Ouvre le modal d'édition/création. Retourne true si une mutation a
@@ -468,6 +469,32 @@ class _ModalEditionEntiteState extends State<_ModalEditionEntite> {
           ],
         );
       default:
+        // ⭐ V2.29.10 — champs IMAGE (photoUrl, imageUrl, coverUrl,
+        // avatarUrl…) : le bouton « Importer une image » pousse le fichier
+        // vers les routes FormData du web (stockage GitHub, ≤ 15 Mo) et
+        // remplit le champ avec l'URL publique. La saisie manuelle d'URL
+        // reste possible (même comportement que le web).
+        if (estChampImage(c.cle))
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(c.label,
+                  style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.encre)),
+              const SizedBox(height: 6),
+              TextField(
+                controller: ctrl,
+                decoration: _decoration(c),
+              ),
+              BOImporterImage(
+                cheminUpload: cheminUploadImage(widget.entite),
+                valeur: ctrl.text,
+                surChoisie: (url) => setState(() => ctrl.text = url),
+              ),
+            ],
+          );
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

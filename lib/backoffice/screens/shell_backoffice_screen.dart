@@ -34,6 +34,7 @@ import 'tresorerie/tableau_bord_tresorerie.dart';
 import 'tresorerie/comptabilite_screens.dart';
 import 'module_web_screen.dart';
 import 'admin/modules_specialises_extra.dart';
+import 'admin/modules_fichiers.dart';
 
 class ShellBackofficeScreen extends StatefulWidget {
   final Espace espace;
@@ -77,6 +78,11 @@ class _ShellBackofficeScreenState extends State<ShellBackofficeScreen> {
             'Vies transformées': (_) => const ViesTransformeeAdminScreen(),
             'Membres Live': (_) => const MembresLiveAdminScreen(),
             'YouTube Setup': (_) => const YouTubeSetupAdminScreen(),
+            // ⭐ V2.29.10 — modules à fichiers (uploads natifs).
+            'Galerie': (_) => const GalerieAdminScreen(),
+            'Communauté': (_) => const CommunauteAdminScreen(),
+            'Bibliothèque': (_) => const LivresAdminScreen(),
+            'Lives': (_) => const LivesAdminScreen(),
             'Dons': (_) => ModuleEntiteAdmin(
                 config: kModulesEntitesAdmin[7]),
             'Sections Hero': (_) => ModuleEntiteAdmin(
