@@ -77,6 +77,8 @@ class _ShellBackofficeScreenState extends State<ShellBackofficeScreen> {
                 config: kModulesEntitesAdmin[8]),
             'Intercession': (_) => ModuleEntiteAdmin(
                 config: kModulesEntitesAdmin[9]),
+            'Calendrier liturgique': (_) => ModuleEntiteAdmin(
+                config: kModulesEntitesAdmin[10]),
             'Utilisateurs': (_) => const UtilisateursAdminScreen(),
             'Demandes reçues': (_) => const DemandesAdminScreen(),
             'Annonces': (_) => const AnnoncesSecretariatScreen(prefixeApi: '/admin'),

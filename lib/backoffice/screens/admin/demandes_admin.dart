@@ -24,11 +24,40 @@ class _DemandesAdminScreenState extends State<DemandesAdminScreen> {
   Map<String, dynamic>? _data;
   bool _charge = true;
   String? _erreur;
+  String? _actionEnCours;
 
   @override
   void initState() {
     super.initState();
     _charger();
+  }
+
+  /// ⭐ V2.29.8 — actions du web (page /admin/demandes) :
+  /// PATCH /admin/api/demandes/[id] { action: 'valider' | 'traiter' } —
+  /// valider notifie le fidèle (courriel V3.74), traiter clôt la demande.
+  Future<void> _action(Map<String, dynamic> demande, String action) async {
+    setState(() => _actionEnCours = '$action:${demande['id']}');
+    try {
+      await ApiClient.instance
+          .patchJson('/admin/api/demandes/${demande['id']}', body: {
+        'action': action,
+      });
+      if (!mounted) return;
+      setState(() => _actionEnCours = null);
+      _charger();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _actionEnCours = null;
+        _erreur = e.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _actionEnCours = null;
+        _erreur = 'Action impossible — vérifiez votre connexion.';
+      });
+    }
   }
 
   Future<void> _charger() async {
@@ -146,6 +175,36 @@ class _DemandesAdminScreenState extends State<DemandesAdminScreen> {
                       ' · ${d['createdAt'] ?? '—'}',
                       style: const TextStyle(
                           fontSize: 11.5, color: AppColors.encreMoyen)),
+                  // ⭐ V2.29.8 — mêmes actions que le web : Valider une
+                  // demande TRANSMISE, Traiter une demande VALIDÉE.
+                  '${d['status'] ?? ''}' == 'TRANSMISE' ||
+                          '${d['status'] ?? ''}' == 'VALIDEE'
+                      ? Padding(
+                          padding: const EdgeInsets.only(top: 9),
+                          child: Row(
+                            children: [
+                              if ('${d['status'] ?? ''}' == 'TRANSMISE')
+                                Expanded(
+                                  child: BOBouton('Valider',
+                                      onPresser: _actionEnCours == null
+                                          ? () => _action(d, 'valider')
+                                          : null,
+                                      icone: Icons.verified_outlined),
+                                ),
+                              if ('${d['status'] ?? ''}' == 'VALIDEE') ...[
+                                Expanded(
+                                  child: BOBouton('Marquer traitée',
+                                      onPresser: _actionEnCours == null
+                                          ? () => _action(d, 'traiter')
+                                          : null,
+                                      icone: Icons.task_alt,
+                                      secondaire: true),
+                                ),
+                              ],
+                            ],
+                          ),
+                        )
+                      : const SizedBox.shrink(),
                 ],
               ),
             ),

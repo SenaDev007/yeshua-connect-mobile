@@ -185,7 +185,7 @@ const List<ConfigEntite> kModulesEntitesAdmin = [
       titre: 'Serviteurs',
       sousTitre: 'Les serviteurs de Dieu de la plateforme.',
       entite: 'servants',
-      champTitre: 'name',
+      champTitre: 'fullName',
       champSousTitre: 'role'),
   ConfigEntite(
       titre: 'Biographies',
@@ -232,8 +232,17 @@ const List<ConfigEntite> kModulesEntitesAdmin = [
       titre: 'Intercession',
       sousTitre: 'Demandes d\'intercession reçues directement ici (V3.2).',
       entite: 'intercessionrequests',
+      champTitre: 'auteur',
+      champSousTitre: 'sujet'),
+  // /admin/calendar (AdminForm, pages new/[id]) — calendrier liturgique
+  // hébraïque du site public.
+  ConfigEntite(
+      titre: 'Calendrier liturgique',
+      sousTitre: 'Fêtes hébraïques, shabbatot et nouvelles lunes (site public).',
+      entite: 'calendar',
       champTitre: 'name',
-      champSousTitre: 'request'),
+      champSousTitre: 'nameFr',
+      champBadge: 'type'),
 ];
 
 /// Utilisateurs — sous-module dédié (chips de rôle comme la table web).
@@ -250,7 +259,10 @@ class UtilisateursAdminScreen extends StatelessWidget {
           entite: 'users',
           champTitre: 'name',
           champSousTitre: 'email',
-          champBadge: 'role'),
+          champBadge: 'role',
+          // ⭐ V2.29.8 — création par /admin/api/users/create-admin, comme
+          // la page /admin/users/new du web.
+          creationAdmin: true),
     );
   }
 }

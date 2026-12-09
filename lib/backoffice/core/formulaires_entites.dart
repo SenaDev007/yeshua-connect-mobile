@@ -1,19 +1,30 @@
-/// ⭐ V2.29.7 — FORMULAIRES DE CRÉATION/ÉDITION PAR ENTITÉ.
+/// ⭐ V2.29.8 — FORMULAIRES DE CRÉATION/ÉDITION PAR ENTITÉ (conformes web).
 ///
 /// La route générique du back-office (`POST/PATCH /admin/api/[entity]`)
-/// transmet le corps TEL QUEL à Prisma — les champs ci-dessous sont donc
-/// LES NOMS DU MODÈLE (prisma/schema.prisma), reproduits un à un comme
-/// les formulaires web : texte, zone de texte, nombre, booléen,
-/// sélection (énum Prisma), date/heure.
+/// transmet le corps TEL QUEL à Prisma — les champs ci-dessous reproduisent
+/// UN À UN les formulaires AdminForm du web (pages /admin/<entite>/new et
+/// modals edit-*), dans le même ordre :
+///  · type 'ref' : sélecteur alimenté par UNE AUTRE entité de la même API
+///    (ex. servantId → liste /admin/api/servants, libellé shortName) —
+///    comme le `type: "select"` du web alimenté par db.servant.findMany ;
+///  · type 'select' : énums Prisma et options exactes du web
+///    (RUBRIQUE_OPTIONS, statuts, types de canal, types de fête…) ;
+///  · les champs booléens/nombres/dates correspondent aux checkbox/number/
+///    datetime-local du web.
 library;
 
 /// Un champ de formulaire d'entité.
 class ConfigChamp {
   final String cle; // nom Prisma exact (envoyé au serveur)
   final String label;
-  final String type; // texte | zone | nombre | bool | select | date | heure
-  final List<String> options; // pour select (valeurs Prisma)
+  final String type; // texte | zone | nombre | bool | select | ref | date
+  final List<String> options; // pour select (valeurs exactes du web)
   final bool requis;
+  /// Pour type 'ref' : entité dont charger les options via
+  /// GET /admin/api/<refEntity> (même ENTITY_MAP que le web).
+  final String refEntity;
+  /// Pour type 'ref' : clé affichée dans le sélecteur (ex. shortName).
+  final String refLabel;
 
   const ConfigChamp(
     this.cle,
@@ -21,6 +32,8 @@ class ConfigChamp {
     this.type = 'texte',
     this.options = const [],
     this.requis = false,
+    this.refEntity = '',
+    this.refLabel = 'shortName',
   });
 }
 
@@ -32,7 +45,29 @@ class ConfigFormulaire {
   const ConfigFormulaire(this.champs, {this.creation = true});
 }
 
-/// Les énums Prisma du schéma, en valeurs exactes.
+/// RUBRIQUE_OPTIONS du web (src/lib/video-rubrics.ts) — valeurs exactes,
+/// chaîne vide = « Automatique (mots-clés du titre) ».
+const List<String> kRubriquesVideo = [
+  '',
+  'Saint-Esprit réponds-moi',
+  'Rhema du matin',
+  'Rhema du soir',
+  'Adoration',
+  'Louanges',
+  'Paroles & Exhortations',
+  'Lives & Directs',
+  'Prière & Délivrance',
+  'Enseignements & Prédications',
+  'Retraite spirituelle',
+  'Témoignages & Visions',
+  'Fêtes & Shabbat',
+  'Discernement Spirituel',
+  'Vie Pastorale',
+  'Général Afrika',
+  'Général Kongo',
+];
+
+/// Les énums Prisma / options du web, en valeurs exactes.
 const kRolesUtilisateur = [
   'SUPER_ADMIN', 'ADMIN', 'MODERATOR', 'ANIMATOR', 'SECRETARY', 'TREASURER', 'MEMBER',
 ];
@@ -48,9 +83,13 @@ const kPagesHero = [
   'landing', 'afrika', 'pasteur-kongo', 'temoignages', 'enseignements',
   'bibliotheque', 'disperses', 'intercession',
 ];
+const kTypesFete = ['SPRING_FEAST', 'FALL_FEAST', 'SHABBAT', 'NEW_MOON', 'OTHER'];
+const kCategoriesLivre = ['Enseignements', 'Témoignages', 'Biographie'];
 
-/// Formulaires fidèles aux modèles Prisma (l'ordre = l'ordre web).
+/// Formulaires fidèles aux pages /new et modals edit-* du web.
 const Map<String, ConfigFormulaire> kFormulairesEntites = {
+  // /admin/servants/new (AdminForm) + edit-servant-modal (mêmes champs ;
+  // pays attendu en MAJUSCULES côté web — hint du champ).
   'servants': ConfigFormulaire([
     ConfigChamp('code', 'Code unique (afrika, kongo…)', requis: true),
     ConfigChamp('fullName', 'Nom complet', requis: true),
@@ -59,11 +98,14 @@ const Map<String, ConfigFormulaire> kFormulairesEntites = {
     ConfigChamp('bio', 'Biographie', type: 'zone'),
     ConfigChamp('portraitUrl', 'URL du portrait'),
     ConfigChamp('isActive', 'Actif', type: 'bool'),
-    ConfigChamp('pays', 'Pays (code ISO : CI, FR…)'),
+    ConfigChamp('pays', 'Pays (code ISO en majuscules : CI, FR…)'),
     ConfigChamp('ville', 'Ville'),
   ]),
+  // /admin/biographies/new → BiographyAutoModal : servantId (sélecteur),
+  // date, title, description, verset, photo, ordre.
   'biographies': ConfigFormulaire([
-    ConfigChamp('servantId', 'Identifiant du serviteur', requis: true),
+    ConfigChamp('servantId', 'Serviteur',
+        type: 'ref', refEntity: 'servants', refLabel: 'shortName', requis: true),
     ConfigChamp('date', 'Date / période (« Enfance », « 2024-03 »…)',
         requis: true),
     ConfigChamp('title', 'Titre du jalon', requis: true),
@@ -73,66 +115,86 @@ const Map<String, ConfigFormulaire> kFormulairesEntites = {
     ConfigChamp('photoUrl', 'URL de la photo'),
     ConfigChamp('order', 'Ordre d\'affichage', type: 'nombre'),
   ]),
+  // /admin/testimonies/new (AdminForm).
   'testimonies': ConfigFormulaire([
-    ConfigChamp('servantId', 'Identifiant du serviteur', requis: true),
+    ConfigChamp('servantId', 'Serviteur',
+        type: 'ref', refEntity: 'servants', refLabel: 'shortName', requis: true),
     ConfigChamp('title', 'Titre', requis: true),
-    ConfigChamp('short', 'Chapeau (résumé court)', requis: true),
-    ConfigChamp('content', 'Témoignage complet', type: 'zone', requis: true),
-    ConfigChamp('status', 'Statut',
-        type: 'select', options: kStatutsTemoignage, requis: true),
+    ConfigChamp('short', 'Chapeau (résumé court)', type: 'zone'),
+    ConfigChamp('content', 'Témoignage complet', type: 'zone'),
     ConfigChamp('themes', 'Thèmes (séparés par des virgules)'),
     ConfigChamp('bookRef', 'Référence biblique'),
     ConfigChamp('readingTime', 'Temps de lecture'),
+    ConfigChamp('status', 'Statut',
+        type: 'select', options: kStatutsTemoignage, requis: true),
   ]),
+  // /admin/teachings/new (AdminForm).
   'teachings': ConfigFormulaire([
-    ConfigChamp('servantId', 'Identifiant du serviteur', requis: true),
+    ConfigChamp('servantId', 'Serviteur',
+        type: 'ref', refEntity: 'servants', refLabel: 'shortName', requis: true),
     ConfigChamp('title', 'Titre', requis: true),
-    ConfigChamp('excerpt', 'Extrait', requis: true),
-    ConfigChamp('content', 'Enseignement complet', type: 'zone', requis: true),
-    ConfigChamp('theme', 'Thème', requis: true),
-    ConfigChamp('book', 'Livre biblique', requis: true),
+    ConfigChamp('excerpt', 'Extrait', type: 'zone'),
+    ConfigChamp('content', 'Contenu', type: 'zone'),
+    ConfigChamp('theme', 'Thème (Prière, Prophétie…)'),
+    ConfigChamp('book', 'Livre biblique (Genèse…)'),
     ConfigChamp('level', 'Niveau',
         type: 'select', options: kNiveauxEnseignement, requis: true),
     ConfigChamp('readingTime', 'Temps de lecture'),
-    ConfigChamp('pdfUrl', 'URL du PDF'),
+    ConfigChamp('pdfUrl', 'URL PDF (optionnel)'),
   ]),
+  // /admin/videos/new (AdminForm) — ordre et champs du web, y compris
+  // hlsUrl, vues initiales et « En direct maintenant ».
   'videos': ConfigFormulaire([
-    ConfigChamp('servantId', 'Identifiant du serviteur', requis: true),
+    ConfigChamp('servantId', 'Serviteur',
+        type: 'ref', refEntity: 'servants', refLabel: 'shortName', requis: true),
+    ConfigChamp('category', 'Rubrique',
+        type: 'select', options: kRubriquesVideo),
     ConfigChamp('title', 'Titre', requis: true),
     ConfigChamp('description', 'Description', type: 'zone'),
-    ConfigChamp('videoUrl', 'URL de la vidéo (YouTube / TikTok)', requis: true),
-    ConfigChamp('duration', 'Durée (mm:ss)'),
-    ConfigChamp('thumbnailUrl', 'URL de la miniature'),
-    ConfigChamp('category', 'Rubrique (Adoration, Louanges…)'),
+    ConfigChamp('duration', 'Durée (1:24:30 ou EN DIRECT)'),
+    ConfigChamp('videoUrl', 'URL vidéo (https://…)'),
+    ConfigChamp('hlsUrl', 'URL HLS (streaming)'),
+    ConfigChamp('thumbnailUrl', 'Miniature de la vidéo (URL)'),
+    ConfigChamp('views', 'Vues initiales', type: 'nombre'),
+    ConfigChamp('isLive', 'En direct maintenant', type: 'bool'),
   ]),
+  // /admin/lives/new (AdminForm) — rtmpUrl/hlsUrl/instagramUrl inclus.
   'lives': ConfigFormulaire([
-    ConfigChamp('servantId', 'Identifiant du serviteur', requis: true),
+    ConfigChamp('servantId', 'Serviteur',
+        type: 'ref', refEntity: 'servants', refLabel: 'shortName', requis: true),
+    ConfigChamp('category', 'Rubrique',
+        type: 'select', options: kRubriquesVideo),
     ConfigChamp('title', 'Titre du direct', requis: true),
     ConfigChamp('description', 'Description', type: 'zone'),
     ConfigChamp('scheduledAt', 'Date et heure programmées',
         type: 'date', requis: true),
     ConfigChamp('status', 'Statut',
         type: 'select', options: kStatutsLive, requis: true),
+    ConfigChamp('rtmpUrl', 'URL RTMP entrant'),
+    ConfigChamp('hlsUrl', 'URL HLS sortant'),
     ConfigChamp('youtubeUrl', 'URL YouTube'),
     ConfigChamp('facebookUrl', 'URL Facebook'),
     ConfigChamp('tiktokUrl', 'URL TikTok'),
+    ConfigChamp('instagramUrl', 'URL Instagram'),
     ConfigChamp('thumbnailUrl', 'URL de la miniature'),
-    ConfigChamp('category', 'Rubrique'),
   ]),
+  // channel-form-modal.tsx — ordre du web + canaux directs/intercession.
   'channels': ConfigFormulaire([
-    ConfigChamp('communityId', 'Identifiant de la communauté', requis: true),
+    ConfigChamp('communityId', 'Communauté',
+        type: 'ref', refEntity: 'communities', refLabel: 'name', requis: true),
     ConfigChamp('name', 'Nom du canal', requis: true),
     ConfigChamp('description', 'Description', type: 'zone'),
     ConfigChamp('type', 'Type',
         type: 'select', options: kTypesCanal, requis: true),
+    ConfigChamp('isEncrypted', 'Chiffré', type: 'bool'),
+    ConfigChamp('isRestricted', 'Restreint', type: 'bool'),
+    ConfigChamp('order', 'Ordre', type: 'nombre'),
     ConfigChamp('avatarUrl', 'URL de l\'avatar'),
     ConfigChamp('videoMode', 'Mode vidéo', type: 'bool'),
     ConfigChamp('isDirect', 'Canal direct', type: 'bool'),
     ConfigChamp('isIntercession', 'Canal intercession', type: 'bool'),
-    ConfigChamp('isEncrypted', 'Chiffré', type: 'bool'),
-    ConfigChamp('isRestricted', 'Restreint', type: 'bool'),
-    ConfigChamp('order', 'Ordre', type: 'nombre'),
   ]),
+  // /admin/heroes (heroes-admin-client : POST { page, ...body }, PATCH).
   'heroes': ConfigFormulaire([
     ConfigChamp('page', 'Page (landing, afrika, pasteur-kongo…)',
         type: 'select', options: kPagesHero, requis: true),
@@ -147,6 +209,7 @@ const Map<String, ConfigFormulaire> kFormulairesEntites = {
     ConfigChamp('cta2Label', 'Bouton secondaire — libellé'),
     ConfigChamp('cta2Href', 'Bouton secondaire — lien'),
   ]),
+  // /admin/intercession (intercession-actions : PATCH du statut).
   'intercessionrequests': ConfigFormulaire([
     ConfigChamp('auteur', 'Auteur (nom complet)', requis: true),
     ConfigChamp('sujet', 'Sujet', requis: true),
@@ -164,28 +227,52 @@ const Map<String, ConfigFormulaire> kFormulairesEntites = {
     ConfigChamp('temoignageExaucement', 'Témoignage d\'exaucement',
         type: 'zone'),
   ]),
+  // /admin/calendar/new (AdminForm) — Calendrier liturgique.
+  'calendar': ConfigFormulaire([
+    ConfigChamp('name', 'Nom (translittération)', requis: true),
+    ConfigChamp('nameFr', 'Nom en français', requis: true),
+    ConfigChamp('nameHe', 'Nom en hébreu (optionnel)'),
+    ConfigChamp('type', 'Type',
+        type: 'select', options: kTypesFete, requis: true),
+    ConfigChamp('description', 'Description', type: 'zone'),
+    ConfigChamp('startDate', 'Début', type: 'date', requis: true),
+    ConfigChamp('endDate', 'Date de fin (optionnel)', type: 'date'),
+    ConfigChamp('color', 'Couleur (hex : #C9A227)'),
+    ConfigChamp('isShabbat', 'Marquer comme shabbat', type: 'bool'),
+  ]),
+  // Bibliothèque (bibliotheque-admin-client : FORM_VIDE exact, POST/PATCH
+  // /admin/api/books + DELETE /admin/api/books/[id]).
+  'books': ConfigFormulaire([
+    ConfigChamp('title', 'Titre', requis: true),
+    ConfigChamp('author', 'Auteur'),
+    ConfigChamp('description', 'Description', type: 'zone'),
+    ConfigChamp('category', 'Catégorie',
+        type: 'select', options: kCategoriesLivre),
+    ConfigChamp('coverUrl', 'URL de la couverture'),
+    ConfigChamp('fileUrl', 'URL du fichier PDF', requis: true),
+    ConfigChamp('pageCount', 'Nombre de pages', type: 'nombre'),
+    ConfigChamp('language', 'Langue'),
+    ConfigChamp('publishedYear', 'Année de publication', type: 'nombre'),
+    ConfigChamp('isbn', 'ISBN'),
+    ConfigChamp('editeur', 'Éditeur'),
+    ConfigChamp('tags', 'Tags (séparés par des virgules)'),
+  ]),
 };
 
-/// Formulaire UTILISATEUR — édition (role, vérification, coordonnées).
-/// La CRÉATION passe par la route dédiée /admin/api/users/create-admin
-/// (name, email, password ≥ 8, role, bio) — cf. ModalEditionEntite.
+/// Formulaire UTILISATEUR — STRICTEMENT le modal edit-user-modal.tsx :
+/// PATCH /admin/api/users/[id] { role, isVerified, avatarUrl (si changé) }.
 const ConfigFormulaire kFormulaireUtilisateur = ConfigFormulaire([
-  ConfigChamp('name', 'Nom'),
   ConfigChamp('role', 'Rôle', type: 'select', options: kRolesUtilisateur),
-  ConfigChamp('bio', 'Biographie', type: 'zone'),
-  ConfigChamp('avatarUrl', 'URL de l\'avatar'),
-  ConfigChamp('country', 'Pays'),
-  ConfigChamp('city', 'Ville'),
-  ConfigChamp('phone', 'Téléphone'),
   ConfigChamp('isVerified', 'Compte vérifié', type: 'bool'),
-]);
+  ConfigChamp('avatarUrl', 'URL de l\'avatar'),
+], creation: false);
 
-/// Formulaire de création d'un compte staff (create-admin).
+/// Formulaire de création d'un compte admin (web : /admin/users/new via
+/// /admin/api/users/create-admin ; password ≥ 8).
 const ConfigFormulaire kFormulaireCreationAdmin = ConfigFormulaire([
   ConfigChamp('name', 'Nom', requis: true),
   ConfigChamp('email', 'Email', requis: true),
-  ConfigChamp('password', 'Mot de passe (8 caractères minimum)',
-      requis: true),
+  ConfigChamp('password', 'Mot de passe (8 caractères minimum)', requis: true),
   ConfigChamp('role', 'Rôle',
       type: 'select',
       options: ['SUPER_ADMIN', 'ADMIN', 'MODERATOR', 'ANIMATOR', 'SECRETARY', 'TREASURER'],
@@ -194,8 +281,8 @@ const ConfigFormulaire kFormulaireCreationAdmin = ConfigFormulaire([
 ], creation: true);
 
 /// Normalise les valeurs saisies avant envoi au serveur : chaîne vide →
-/// null (Prisma n'accepte pas '' pour les champs optionnels typés), bool
-/// déjà propre, nombre parsé, thème/comma pour Testimony.themes…
+/// absent (Prisma n'accepte pas '' pour les champs optionnels typés),
+/// booléen propre, nombre parsé, date ISO 8601 UTC, themes/tags en tableau.
 Map<String, dynamic> normaliserCorps(
     List<ConfigChamp> champs, Map<String, String> saisie) {
   final corps = <String, dynamic>{};
@@ -210,15 +297,13 @@ Map<String, dynamic> normaliserCorps(
         break;
       case 'date':
         if (brut.isNotEmpty) {
-          // Le champ datetime local → ISO 8601 UTC (Prisma DateTime).
           final d = DateTime.tryParse(brut);
           if (d != null) corps[c.cle] = d.toUtc().toIso8601String();
         }
         break;
       default:
         if (brut.isNotEmpty) {
-          // themes String[] : « sante, famille » → ['sante','famille']
-          if (c.cle == 'themes') {
+          if (c.cle == 'themes' || c.cle == 'tags') {
             corps[c.cle] = brut
                 .split(',')
                 .map((t) => t.trim())

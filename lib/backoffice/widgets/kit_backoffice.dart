@@ -434,7 +434,12 @@ class BOAction extends StatelessWidget {
 class BOCarteListe extends StatelessWidget {
   final Widget child;
   final VoidCallback? onTap;
-  const BOCarteListe({super.key, required this.child, this.onTap});
+  /// ⭐ V2.29.8 — actions de ligne (Rubrique, Activer/Désactiver, Signal…)
+  /// rendues en colonne compacte sous le contenu, comme les boutons des
+  /// tables web.
+  final List<Widget> actions;
+  const BOCarteListe(
+      {super.key, required this.child, this.onTap, this.actions = const []});
 
   @override
   Widget build(BuildContext context) {
@@ -450,7 +455,24 @@ class BOCarteListe extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(13),
-          child: Padding(padding: const EdgeInsets.all(13), child: child),
+          child: Padding(
+            padding: const EdgeInsets.all(13),
+            child: actions.isEmpty
+                ? child
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      child,
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.end,
+                        children: actions,
+                      ),
+                    ],
+                  ),
+          ),
         ),
       ),
     );

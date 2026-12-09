@@ -17,7 +17,9 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../data/api/api_client.dart';
+import '../../core/formulaires_entites.dart';
 import '../../widgets/kit_backoffice.dart';
+import '../../widgets/modal_edition_entite.dart';
 
 // ═══════════════════════════════════════════════════════════════════
 //  BIBLIOTHÈQUE (admin)
@@ -35,6 +37,20 @@ class _BibliothequeAdminScreenState extends State<BibliothequeAdminScreen> {
   List<dynamic> _items = [];
   bool _charge = true;
   String? _erreur;
+
+  /// ⭐ V2.29.8 — CRUD complet du web (bibliotheque-admin-client) :
+  /// POST/PATCH /admin/api/books, DELETE /admin/api/books/[id], via le
+  /// même modal d'entité que les autres modules (formulaire FORM_VIDE).
+  Future<void> _editer([Map<String, dynamic>? item]) async {
+    final modifie = await ouvrirModalEntite(
+      context,
+      entite: 'books',
+      titreModule: 'Bibliothèque',
+      formulaire: kFormulairesEntites['books']!,
+      item: item,
+    );
+    if (modifie) _charger();
+  }
 
   @override
   void initState() {
@@ -78,8 +94,13 @@ class _BibliothequeAdminScreenState extends State<BibliothequeAdminScreen> {
       children: [
         BOTitreModule('Bibliothèque',
             sousTitre:
-                'Livres gratuits du ministère (V4.38) — téléchargements '
-                'suivis ($_items.length éléments).'),
+                'Livres gratuits du ministère (V4.38) — '
+                '${_items.length} élément(s).'),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: BOBouton('Nouveau livre',
+              onPresser: () => _editer(), icone: Icons.add),
+        ),
         _listeChargee(),
       ],
     );
@@ -98,6 +119,7 @@ class _BibliothequeAdminScreenState extends State<BibliothequeAdminScreen> {
       children: [
         for (final b in _items)
           BOCarteListe(
+            onTap: () => _editer(Map<String, dynamic>.from(b)),
             child: Row(
               children: [
                 Container(
@@ -158,6 +180,45 @@ class _AdorationAdminScreenState extends State<AdorationAdminScreen> {
   List<dynamic> _items = [];
   bool _charge = true;
   String? _erreur;
+
+  /// ⭐ V2.29.8 — même action que adoration-tabs-client.tsx : PATCH
+  /// /admin/api/videos/[id] { category } (basculer Adoration ⇄ Louanges).
+  Future<void> _changerRubrique(Map<String, dynamic> media) async {
+    final choix = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        backgroundColor: AppColors.carte,
+        title: const Text('Rubrique du média',
+            style: TextStyle(
+                fontSize: 15.5, fontWeight: FontWeight.w800, color: AppColors.encre)),
+        children: [
+          for (final c in const ['Adoration', 'Louanges'])
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(ctx).pop(c),
+              child: Text(c,
+                  style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: '${media['category'] ?? ''}' == c
+                          ? AppColors.orFonce
+                          : AppColors.encre)),
+            ),
+        ],
+      ),
+    );
+    if (choix == null || choix == '${media['category'] ?? ''}') return;
+    try {
+      await ApiClient.instance
+          .patchJson('/admin/api/videos/${media['id']}', body: {'category': choix});
+      _charger();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _erreur = e.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _erreur = 'Changement impossible — vérifiez votre connexion.');
+    }
+  }
 
   @override
   void initState() {
@@ -250,6 +311,13 @@ class _AdorationAdminScreenState extends State<AdorationAdminScreen> {
                         texteCouleur: AppColors.flammeFonce),
                 ],
               ),
+              actions: [
+                BOAction('Rubrique',
+                    icone: Icons.style_outlined,
+                    couleur: AppColors.violetHalo,
+                    onPresser: () =>
+                        _changerRubrique(Map<String, dynamic>.from(v))),
+              ],
             ),
       ],
     );
@@ -276,6 +344,30 @@ class _ComptesReseauxAdminScreenState extends State<ComptesReseauxAdminScreen> {
   List<dynamic> _items = [];
   bool _charge = true;
   String? _erreur;
+
+  String get _base => widget.youtube
+      ? '/admin/api/youtube/accounts'
+      : '/admin/api/tiktok/accounts';
+
+  /// ⭐ V2.29.8 — mêmes actions que les clients web : PATCH { actif } pour
+  /// activer/désactiver la synchro d'un compte, DELETE pour délier.
+  Future<void> _action(String action, Map<String, dynamic> c) async {
+    try {
+      if (action == 'toggle') {
+        await ApiClient.instance
+            .patchJson('$_base/${c['id']}', body: {'actif': !(c['actif'] == true)});
+      } else {
+        await ApiClient.instance.deleteJson('$_base/${c['id']}');
+      }
+      _charger();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _erreur = e.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _erreur = 'Action impossible — vérifiez votre connexion.');
+    }
+  }
 
   String get _titre =>
       widget.youtube ? 'Comptes YouTube' : 'Comptes TikTok';
@@ -374,8 +466,26 @@ class _ComptesReseauxAdminScreenState extends State<ComptesReseauxAdminScreen> {
                   if (c['code'] != null)
                     BOBadge('${c['code']}',
                         fond: AppColors.pourpre.withValues(alpha: 0.10)),
+                  BOBadge(c['actif'] == true ? 'Synchro ON' : 'Synchro OFF',
+                      fond: (c['actif'] == true
+                              ? const Color(0xFF15803D)
+                              : AppColors.encreEteinte)
+                          .withValues(alpha: 0.12),
+                      texteCouleur: c['actif'] == true
+                          ? const Color(0xFF166534)
+                          : AppColors.encreMoyen),
                 ],
               ),
+              actions: [
+                BOAction(c['actif'] == true ? 'Désactiver' : 'Activer',
+                    icone: Icons.sync_outlined,
+                    couleur: AppColors.pourpre,
+                    onPresser: () => _action('toggle', Map<String, dynamic>.from(c))),
+                BOAction('Délier',
+                    icone: Icons.link_off,
+                    couleur: AppColors.flammeFonce,
+                    onPresser: () => _action('delete', Map<String, dynamic>.from(c))),
+              ],
             ),
       ],
     );
@@ -397,6 +507,106 @@ class _PaiementsAdminScreenState extends State<PaiementsAdminScreen> {
   Map<String, dynamic>? _data;
   bool _charge = true;
   String? _erreur;
+
+  /// ⭐ V2.29.8 — même flux que paiements-client.tsx : PUT
+  /// /admin/api/paiements { provider, activee, environment, secretKey,
+  /// publicKey } (clés touchées seulement ; secret vidé = suppression).
+  Future<void> _configurer(Map<String, dynamic> p) async {
+    final provider = '${p['nom'] ?? p['passerelle'] ?? p['key'] ?? ''}'.trim();
+    final ctrlCle = TextEditingController();
+    final ctrlPublique = TextEditingController();
+    String environnement = p['environment'] ?? 'sandbox';
+    bool activee = p['active'] == true || p['actif'] == true;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          backgroundColor: AppColors.carte,
+          title: Text('Configurer $provider',
+              style: const TextStyle(
+                  fontSize: 15.5, fontWeight: FontWeight.w800, color: AppColors.encre)),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SwitchListTile(
+                  value: activee,
+                  onChanged: (v) => setLocal(() => activee = v),
+                  title: const Text('Passerelle activée',
+                      style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.encre)),
+                  activeColor: AppColors.or,
+                  contentPadding: EdgeInsets.zero,
+                ),
+                const SizedBox(height: 8),
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'sandbox', label: Text('Sandbox')),
+                    ButtonSegment(value: 'live', label: Text('Live')),
+                  ],
+                  selected: {environnement},
+                  onSelectionChanged: (s) => setLocal(() => environnement = s.first),
+                  style: SegmentedButton.styleFrom(
+                    selectedBackgroundColor: AppColors.pourpre,
+                    selectedForegroundColor: Colors.white,
+                    backgroundColor: AppColors.carte,
+                    foregroundColor: AppColors.encreMoyen,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: ctrlCle,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                      labelText: 'Clé secrète (vidée = conservation)',
+                      hintStyle: TextStyle(fontSize: 12)),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: ctrlPublique,
+                  decoration: const InputDecoration(
+                      labelText: 'Clé publique (facultative)',
+                      hintStyle: TextStyle(fontSize: 12)),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: Text('Annuler',
+                    style: TextStyle(color: AppColors.encreMoyen))),
+            FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: AppColors.or),
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Enregistrer')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    final corps = <String, dynamic>{
+      'provider': provider,
+      'activee': activee,
+      'environment': environnement,
+      if (ctrlCle.text.trim().isNotEmpty) 'secretKey': ctrlCle.text.trim(),
+      if (ctrlPublique.text.trim().isNotEmpty)
+        'publicKey': ctrlPublique.text.trim(),
+    };
+    try {
+      await ApiClient.instance.putJson('/admin/api/paiements', body: corps);
+      _charger();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _erreur = e.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _erreur = 'Enregistrement impossible — vérifiez votre connexion.');
+    }
+  }
 
   @override
   void initState() {
@@ -473,6 +683,12 @@ class _PaiementsAdminScreenState extends State<PaiementsAdminScreen> {
         ? '${p['webhook'] ?? p['webhookUrl'] ?? p['statut'] ?? p['status'] ?? ''}'
         : '';
     return BOCarteListe(
+      actions: [
+        BOAction('Configurer / Activer',
+            icone: Icons.settings_outlined,
+            couleur: AppColors.pourpre,
+            onPresser: () => _configurer(Map<String, dynamic>.from(p))),
+      ],
       child: Row(
         children: [
           Icon(Icons.credit_card_outlined,
@@ -527,6 +743,105 @@ class _DeadMansSwitchAdminScreenState extends State<DeadMansSwitchAdminScreen> {
   bool _charge = true;
   String? _erreur;
 
+  /// ⭐ V2.29.8 — mêmes POST que la page web : POST /api/dead-mans-switch
+  /// { contenuType, contenuTitre, contenuData, delaiJours } pour enregistrer
+  /// un interrupteur, POST /api/dead-mans-switch/signal { id } pour
+  /// manifester sa présence.
+  Future<void> _enregistrer() async {
+    String contenuType = 'temoignage';
+    final ctrlTitre = TextEditingController();
+    final ctrlData = TextEditingController();
+    final ctrlDelai = TextEditingController(text: '30');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          backgroundColor: AppColors.carte,
+          title: const Text("Nouvel interrupteur d'urgence",
+              style: TextStyle(
+                  fontSize: 15.5, fontWeight: FontWeight.w800, color: AppColors.encre)),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                DropdownButtonFormField<String>(
+                  value: contenuType,
+                  items: const [
+                    DropdownMenuItem(value: 'temoignage', child: Text('Témoignage')),
+                    DropdownMenuItem(value: 'enseignement', child: Text('Enseignement')),
+                    DropdownMenuItem(value: 'video', child: Text('Vidéo')),
+                    DropdownMenuItem(value: 'biographie', child: Text('Biographie')),
+                  ],
+                  onChanged: (v) => setLocal(() => contenuType = v ?? 'temoignage'),
+                  decoration: const InputDecoration(labelText: 'Contenu d\'urgence'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                    controller: ctrlTitre,
+                    decoration:
+                        const InputDecoration(labelText: 'Titre du contenu')),
+                const SizedBox(height: 10),
+                TextField(
+                    controller: ctrlData,
+                    maxLines: 3,
+                    decoration: const InputDecoration(
+                        labelText: 'Contenu (texte ou référence)')),
+                const SizedBox(height: 10),
+                TextField(
+                    controller: ctrlDelai,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                        labelText: 'Délai en jours (1 à 365)')),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: Text('Annuler',
+                    style: TextStyle(color: AppColors.encreMoyen))),
+            FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: AppColors.or),
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Enregistrer')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    final delai = int.tryParse(ctrlDelai.text.trim()) ?? 30;
+    try {
+      await ApiClient.instance.postJson('/api/dead-mans-switch', body: {
+        'contenuType': contenuType,
+        'contenuTitre': ctrlTitre.text.trim(),
+        'contenuData': ctrlData.text.trim(),
+        'delaiJours': delai < 1 ? 30 : (delai > 365 ? 365 : delai),
+      });
+      _charger();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _erreur = e.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _erreur = 'Enregistrement impossible — vérifiez votre connexion.');
+    }
+  }
+
+  Future<void> _signal(Map<String, dynamic> s) async {
+    try {
+      await ApiClient.instance
+          .postJson('/api/dead-mans-switch/signal', body: {'id': s['id']});
+      _charger();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _erreur = e.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _erreur = 'Signal impossible — vérifiez votre connexion.');
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -570,6 +885,11 @@ class _DeadMansSwitchAdminScreenState extends State<DeadMansSwitchAdminScreen> {
             sousTitre:
                 'Dispositif de sécurité : signaux de vie des responsables — '
                 'sans signal, les actions d\'urgence se déclenchent.'),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: BOBouton("Nouvel interrupteur d'urgence",
+              onPresser: _enregistrer, icone: Icons.add_moderator_outlined),
+        ),
         if (_charge)
           const Center(
               child: Padding(
@@ -608,6 +928,12 @@ class _DeadMansSwitchAdminScreenState extends State<DeadMansSwitchAdminScreen> {
                       texteCouleur: AppColors.orFonce),
                 ],
               ),
+              actions: [
+                BOAction('Envoyer un signal de vie',
+                    icone: Icons.waving_hand_outlined,
+                    couleur: const Color(0xFF166534),
+                    onPresser: () => _signal(Map<String, dynamic>.from(s))),
+              ],
             ),
       ],
     );
@@ -629,6 +955,140 @@ class _StaffAdminScreenState extends State<StaffAdminScreen> {
   List<dynamic> _items = [];
   bool _charge = true;
   String? _erreur;
+
+  /// ⭐ V2.29.8 — mêmes POST/PATCH que staff-client.tsx :
+  /// POST /admin/api/staff { name, email, password, role, bio } (accrédite
+  /// un membre existant au besoin) et PATCH /admin/api/staff
+  /// { userId, action: 'reset-password' | 'revoke' | 'reactivate', ... }.
+  Future<void> _accrediter() async {
+    final ctrlNom = TextEditingController();
+    final ctrlEmail = TextEditingController();
+    final ctrlMdp = TextEditingController();
+    String role = 'SECRETARY';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          backgroundColor: AppColors.carte,
+          title: const Text('Accréditer un compte staff',
+              style: TextStyle(
+                  fontSize: 15.5, fontWeight: FontWeight.w800, color: AppColors.encre)),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                    controller: ctrlNom,
+                    decoration: const InputDecoration(labelText: 'Nom')),
+                const SizedBox(height: 10),
+                TextField(
+                    controller: ctrlEmail,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(labelText: 'Email')),
+                const SizedBox(height: 10),
+                TextField(
+                    controller: ctrlMdp,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                        labelText: 'Mot de passe (communiqué de façon sécurisée)')),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  value: role,
+                  items: const [
+                    DropdownMenuItem(value: 'SECRETARY', child: Text('Secrétaire')),
+                    DropdownMenuItem(value: 'TREASURER', child: Text('Trésorier')),
+                  ],
+                  onChanged: (v) => setLocal(() => role = v ?? 'SECRETARY'),
+                  decoration: const InputDecoration(labelText: 'Rôle'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: Text('Annuler',
+                    style: TextStyle(color: AppColors.encreMoyen))),
+            FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: AppColors.or),
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Accréditer')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    if (ctrlNom.text.trim().isEmpty ||
+        ctrlEmail.text.trim().isEmpty ||
+        ctrlMdp.text.isEmpty) {
+      setState(() => _erreur = 'Nom, email et mot de passe sont requis.');
+      return;
+    }
+    try {
+      await ApiClient.instance.postJson('/admin/api/staff', body: {
+        'name': ctrlNom.text.trim(),
+        'email': ctrlEmail.text.trim(),
+        'password': ctrlMdp.text,
+        'role': role,
+        'bio': '',
+      });
+      _charger();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _erreur = e.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _erreur = 'Accréditation impossible — vérifiez votre connexion.');
+    }
+  }
+
+  Future<void> _actionCompte(Map<String, dynamic> c, String action) async {
+    String? motDePasse;
+    if (action == 'reset-password') {
+      final ctrl = TextEditingController();
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: AppColors.carte,
+          title: const Text('Nouveau mot de passe',
+              style: TextStyle(
+                  fontSize: 15.5, fontWeight: FontWeight.w800, color: AppColors.encre)),
+          content: TextField(
+              controller: ctrl,
+              obscureText: true,
+              decoration: const InputDecoration(
+                  labelText: 'Mot de passe (communiqué de façon sécurisée)')),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: Text('Annuler',
+                    style: TextStyle(color: AppColors.encreMoyen))),
+            FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: AppColors.or),
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Définir')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+      motDePasse = ctrl.text;
+      if (motDePasse.isEmpty) return;
+    }
+    try {
+      await ApiClient.instance.patchJson('/admin/api/staff', body: {
+        'userId': c['userId'] ?? c['id'],
+        'action': action,
+        if (motDePasse != null) 'password': motDePasse,
+      });
+      _charger();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _erreur = e.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _erreur = 'Action impossible — vérifiez votre connexion.');
+    }
+  }
 
   @override
   void initState() {
@@ -673,6 +1133,11 @@ class _StaffAdminScreenState extends State<StaffAdminScreen> {
                 'Accréditation des espaces (V3.66) — la secrétaire n\'accède '
                 'qu\'au secrétariat, le trésorier qu\'à la trésorerie, les '
                 'deux super admins à tout.'),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: BOBouton('Accréditer un compte',
+              onPresser: _accrediter, icone: Icons.badge_outlined),
+        ),
         if (_charge)
           const Center(
               child: Padding(
@@ -711,6 +1176,23 @@ class _StaffAdminScreenState extends State<StaffAdminScreen> {
                       texteCouleur: AppColors.orFonce),
                 ],
               ),
+              actions: [
+                BOAction('Réinitialiser le mot de passe',
+                    icone: Icons.password_outlined,
+                    couleur: AppColors.pourpre,
+                    onPresser: () =>
+                        _actionCompte(Map<String, dynamic>.from(c), 'reset-password')),
+                BOAction('Révoquer',
+                    icone: Icons.block_outlined,
+                    couleur: AppColors.flammeFonce,
+                    onPresser: () =>
+                        _actionCompte(Map<String, dynamic>.from(c), 'revoke')),
+                BOAction('Réactiver',
+                    icone: Icons.check_circle_outline,
+                    couleur: const Color(0xFF166534),
+                    onPresser: () =>
+                        _actionCompte(Map<String, dynamic>.from(c), 'reactivate')),
+              ],
             ),
       ],
     );

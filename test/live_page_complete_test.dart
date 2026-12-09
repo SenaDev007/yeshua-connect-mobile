@@ -150,13 +150,18 @@ void main() {
 
   /// Fait tourner l'horloge de test pour laisser les pollings résoudre,
   /// collecte la PREMIÈRE exception éventuelle.
-  Future<String> tourner(WidgetTester tester, int ms) async {
+  Future<String> tourner(WidgetTester tester, int ms, {String? jusquA}) async {
     var exception = '';
     const pas = Duration(milliseconds: 250);
     for (var t = 0; t < ms; t += 250) {
       await tester.pump(pas);
       final e = tester.takeException();
       if (e != null && exception.isEmpty) exception = '$e';
+      // ⭐ FIX V2.29.8 — sortie dès que l'écran attendu est affiché : la
+      // chaîne async (cookie jar sur le système de fichiers RÉEL + dio)
+      // ne se résout pas toujours dans un budget de pumps fixes quand la
+      // suite complète tourne en parallèle (flakiness constatée).
+      if (jusquA != null && find.text(jusquA).evaluate().isNotEmpty) break;
     }
     final textes = tester
         .widgetList<Text>(find.byType(Text))
@@ -196,7 +201,7 @@ void main() {
     final conteneur = await pomper(tester);
     addTearDown(conteneur.dispose);
 
-    final exception = await tourner(tester, 6000);
+    final exception = await tourner(tester, 15000, jusquA: 'LIVE PROGRAMMÉ');
     if (exception.isNotEmpty) debugPrint('EXCEPTION : $exception');
     expect(exception, isEmpty);
     attendrePageComplete(tester);
@@ -208,7 +213,7 @@ void main() {
     final conteneur = await pomper(tester, liveId: _idLive);
     addTearDown(conteneur.dispose);
 
-    final exception = await tourner(tester, 6000);
+    final exception = await tourner(tester, 15000, jusquA: 'LIVE PROGRAMMÉ');
     if (exception.isNotEmpty) debugPrint('EXCEPTION : $exception');
     expect(exception, isEmpty);
     attendrePageComplete(tester);

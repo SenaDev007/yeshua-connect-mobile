@@ -276,6 +276,17 @@ class ApiClient {
     );
   }
 
+  /// ⭐ V2.29.8 — PATCH JSON : méthode des routes d'édition du back-office
+  /// (PATCH /admin/api/[entity]/[id], /admin/api/demandes/[id]…) — le web
+  /// n'expose QUE PATCH sur ces routes (un PUT renverrait 405).
+  Future<dynamic> patchJson(String path, {Object? body}) {
+    return _executerJson(
+      path,
+      (url) => dio.patch<dynamic>(url, data: body),
+      secourir5xx: false,
+    );
+  }
+
   /// ⭐ V3.21 — DELETE JSON (suppression de message).
   Future<dynamic> deleteJson(String path, {Map<String, dynamic>? queryParameters}) {
     return _executerJson(

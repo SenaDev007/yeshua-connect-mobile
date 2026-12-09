@@ -71,6 +71,55 @@ class _AnnoncesSecretariatScreenState extends State<AnnoncesSecretariatScreen> {
     }
   }
 
+  /// ⭐ V2.29.8 — MÊMES ACTIONS que annonces-view.tsx (vue partagée du
+  /// web) : PATCH { isPublished } pour publier/dépublier, PATCH
+  /// { relayYeshua: true } pour relayer dans Yeshua Connect (V3.36),
+  /// DELETE pour retirer l'annonce.
+  Future<void> _action(Map<String, dynamic> a, String action) async {
+    final base = '${widget.prefixeApi}/api/annonces/${a['id']}';
+    try {
+      if (action == 'publier') {
+        await ApiClient.instance
+            .patchJson(base, body: {'isPublished': !(a['isPublished'] == true)});
+      } else if (action == 'relayer') {
+        await ApiClient.instance
+            .patchJson(base, body: {'relayYeshua': true});
+      } else {
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            backgroundColor: AppColors.carte,
+            title: const Text('Supprimer cette annonce ?',
+                style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.encre)),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(false),
+                  child:
+                      Text('Annuler', style: TextStyle(color: AppColors.encreMoyen))),
+              FilledButton(
+                  style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.flamme),
+                  onPressed: () => Navigator.of(ctx).pop(true),
+                  child: const Text('Supprimer')),
+            ],
+          ),
+        );
+        if (ok != true) return;
+        await ApiClient.instance.deleteJson(base);
+      }
+      _charger();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _erreur = e.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _erreur = 'Action impossible — vérifiez votre connexion.');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -97,8 +146,23 @@ class _AnnoncesSecretariatScreenState extends State<AnnoncesSecretariatScreen> {
 
   Widget _carteAnnonce(dynamic a) {
     final publiee = a['isPublished'] == true || a['published'] == true;
+    final item = Map<String, dynamic>.from(a);
     return BOCarteListe(
       onTap: () => _ouvrirDetail(a),
+      actions: [
+        BOAction(publiee ? 'Dépublier' : 'Publier',
+            icone: Icons.publish_outlined,
+            couleur: const Color(0xFF166534),
+            onPresser: () => _action(item, 'publier')),
+        BOAction('Relayer (Yeshua Connect)',
+            icone: Icons.campaign_outlined,
+            couleur: AppColors.pourpre,
+            onPresser: () => _action(item, 'relayer')),
+        BOAction('Supprimer',
+            icone: Icons.delete_outline,
+            couleur: AppColors.flammeFonce,
+            onPresser: () => _action(item, 'supprimer')),
+      ],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

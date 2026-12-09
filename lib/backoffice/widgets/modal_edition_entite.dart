@@ -69,8 +69,15 @@ class _ModalEditionEntiteState extends State<_ModalEditionEntite> {
   bool _charge = false;
   String? _erreur;
   bool _reintegration = false; // garde V3.86 (vidéos supprimées)
+  // ⭐ V2.29.8 — options des champs 'ref' (ex. servantId → servants).
+  final _refs = <String, List<dynamic>>{};
 
   bool get _edition => widget.item != null;
+
+  /// Formulaire sans champ (ex. Dons : suppression seule, comme le web
+  /// qui n'a qu'un DeleteButton sur ces tables).
+  bool get _suppressionSeule =>
+      widget.formulaire.champs.isEmpty && _edition;
 
   @override
   void initState() {
@@ -94,6 +101,30 @@ class _ModalEditionEntiteState extends State<_ModalEditionEntite> {
         }
       }
       _controleurs[c.cle] = TextEditingController(text: initial);
+    }
+    _chargerRefs();
+  }
+
+  /// Charge les options des champs 'ref' (une requête par entité référencée
+  /// — mêmes listes que les selects du web, servies par ENTITY_MAP).
+  Future<void> _chargerRefs() async {
+    final entites = widget.formulaire.champs
+        .where((c) => c.type == 'ref' && c.refEntity.isNotEmpty)
+        .map((c) => c.refEntity)
+        .toSet();
+    for (final e in entites) {
+      try {
+        final data = await ApiClient.instance.getJson('/admin/api/$e');
+        if (!mounted) return;
+        setState(() {
+          _refs[e] = (data is List)
+              ? data
+              : ((data?['items'] as List?) ?? const []);
+        });
+      } catch (_) {
+        if (!mounted) return;
+        setState(() => _refs[e] = const []);
+      }
     }
   }
 
@@ -128,7 +159,7 @@ class _ModalEditionEntiteState extends State<_ModalEditionEntite> {
             body: corps);
       } else if (_edition) {
         await ApiClient.instance
-            .putJson('/admin/api/${widget.entite}/${widget.item!['id']}',
+            .patchJson('/admin/api/${widget.entite}/${widget.item!['id']}',
                 body: corps);
       } else {
         await ApiClient.instance
@@ -228,10 +259,19 @@ class _ModalEditionEntiteState extends State<_ModalEditionEntite> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      for (final c in widget.formulaire.champs) ...[
-                        _champ(c),
-                        const SizedBox(height: 12),
-                      ],
+                      if (_suppressionSeule)
+                        Text(
+                            'Ce module n\'a pas de formulaire d\'édition sur '
+                            'le web — la suppression reste disponible.',
+                            style: const TextStyle(
+                                fontSize: 12.5,
+                                color: AppColors.encreMoyen,
+                                height: 1.5))
+                      else
+                        for (final c in widget.formulaire.champs) ...[
+                          _champ(c),
+                          const SizedBox(height: 12),
+                        ],
                       if (_erreur != null) ...[
                         Container(
                           padding: const EdgeInsets.all(11),
@@ -290,13 +330,14 @@ class _ModalEditionEntiteState extends State<_ModalEditionEntite> {
                         secondaire: true),
                     const SizedBox(width: 10),
                   ],
-                  Expanded(
-                    child: BOBouton(
-                        _edition ? 'Enregistrer' : 'Créer',
-                        onPresser: _enregistrer,
-                        charge: _charge,
-                        icone: Icons.check),
-                  ),
+                  if (!_suppressionSeule)
+                    Expanded(
+                      child: BOBouton(
+                          _edition ? 'Enregistrer' : 'Créer',
+                          onPresser: _enregistrer,
+                          charge: _charge,
+                          icone: Icons.check),
+                    ),
                 ],
               ),
             ),
@@ -309,6 +350,43 @@ class _ModalEditionEntiteState extends State<_ModalEditionEntite> {
   Widget _champ(ConfigChamp c) {
     final ctrl = _controleurs[c.cle]!;
     switch (c.type) {
+      case 'ref':
+        final items = _refs[c.refEntity];
+        final existe = (items ?? const [])
+            .any((o) => '${o['id']}' == ctrl.text);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(c.label,
+                style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.encre)),
+            const SizedBox(height: 6),
+            items == null
+                ? const Padding(
+                    padding: EdgeInsets.all(6),
+                    child: SizedBox(
+                        height: 18,
+                        width: 18,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2, color: AppColors.or)),
+                  )
+                : DropdownButtonFormField<String>(
+                    value: ctrl.text.isEmpty || !existe ? null : ctrl.text,
+                    items: [
+                      for (final o in items)
+                        DropdownMenuItem(
+                            value: '${o['id']}',
+                            child: Text('${o[c.refLabel] ?? o['id']}')),
+                    ],
+                    onChanged: (v) => setState(() => ctrl.text = v ?? ''),
+                    validator: (v) =>
+                        c.requis && (v == null || v.isEmpty) ? 'Requis' : null,
+                    decoration: _decoration(c),
+                  ),
+          ],
+        );
       case 'bool':
         return SwitchListTile(
           value: ctrl.text == 'true',
