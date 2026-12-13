@@ -7,12 +7,9 @@
 /// tablette / desktop (≥ 900 px), la sidebar est permanente — comme la
 /// sidebar web.
 ///
-/// ⭐ V2.29.11 — L'ENCAPSULATION WEB EST RETIRÉE : TOUS les modules des
-/// trois espaces sont PORTÉS en natif (vagues 1 → 6 + modules à fichiers)
-/// et ouvrent leur écran Flutter. Le registre ci-dessous est complet —
-/// tout module de la nav qui n'y figurerait pas (cas hypothétique : nav
-/// élargie sans portage) affiche un carton natif « module en préparation »,
-/// JAMAIS un WebView.
+/// Registre des modules : les modules PORTÉS en natif ouvrent leur écran
+/// Flutter ; les autres ouvrent leur page web EXACTE dans le WebView
+/// (EspaceWebParams) — aucun module n'est absent de la navigation.
 library;
 
 import 'package:flutter/material.dart';
@@ -35,6 +32,7 @@ import 'secretariat/annonces_screen.dart';
 import 'secretariat/retraites_screen.dart';
 import 'tresorerie/tableau_bord_tresorerie.dart';
 import 'tresorerie/comptabilite_screens.dart';
+import 'module_web_screen.dart';
 import 'admin/modules_specialises_extra.dart';
 import 'admin/modules_fichiers.dart';
 
@@ -72,7 +70,8 @@ class _ShellBackofficeScreenState extends State<ShellBackofficeScreen> {
             // ⭐ V2.29.9 — module Vidéos enrichi (synchros YouTube/TikTok,
             // upload fichier par tranches, suppression en masse).
             'Vidéos': (_) => const VideosAdminScreen(),
-            // Lives → LivesAdminScreen (replay par tranches) plus bas.
+            'Lives': (_) => ModuleEntiteAdmin(
+                config: kModulesEntitesAdmin[5]),
             'Canaux': (_) => ModuleEntiteAdmin(
                 config: kModulesEntitesAdmin[6]),
             // ⭐ V2.29.9 — derniers modules web portés en natif.
@@ -98,8 +97,7 @@ class _ShellBackofficeScreenState extends State<ShellBackofficeScreen> {
             'Adoration & Louanges': (_) => const AdorationAdminScreen(),
             'Comptes YouTube': (_) => const ComptesReseauxAdminScreen(youtube: true),
             'Comptes TikTok': (_) => const ComptesReseauxAdminScreen(youtube: false),
-            // Bibliothèque → LivresAdminScreen (upload PDF presign) plus
-            // haut — l'ancien écran sans upload est retiré.
+            'Bibliothèque': (_) => const BibliothequeAdminScreen(),
             'Passerelles de paiement': (_) => const PaiementsAdminScreen(),
             "Dead Man's Switch": (_) => const DeadMansSwitchAdminScreen(),
             'Secrétariat & Trésorerie': (_) => const StaffAdminScreen(),
@@ -155,11 +153,10 @@ class _ShellBackofficeScreenState extends State<ShellBackofficeScreen> {
       setState(() => _moduleActif = module);
       return;
     }
-    // ⭐ V2.29.11 — sécurité native (jamais un WebView) : si un module de
-    // la nav n'a pas encore d'écran natif (nav élargie sans portage), un
-    // carton l'annonce au lieu d'ouvrir la page web.
+    // Module non encore porté → sa page web EXACTE (repli WebView, comme
+    // l'encapsulation actuelle — retirée quand tout sera validé).
     Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => _ModuleEnPreparation(espace: widget.espace, module: module),
+      builder: (_) => ModuleWebScreen(espace: widget.espace, module: module),
     ));
   }
 
@@ -215,16 +212,27 @@ class _ShellBackofficeScreenState extends State<ShellBackofficeScreen> {
         (_moduleActif == null &&
             module ==
                 kNavigations[widget.espace]!.first.modules.first);
+    final porte = _portes.containsKey(module.label);
     return ListTile(
       dense: true,
       visualDensity: VisualDensity.compact,
       selected: actif,
       selectedColor: AppColors.orFonce,
-      title: Text(module.label,
-          style: TextStyle(
-              fontSize: 13.5,
-              fontWeight: actif ? FontWeight.w800 : FontWeight.w600,
-              color: actif ? AppColors.pourpre : AppColors.encreSecondaire)),
+      title: Row(
+        children: [
+          Expanded(
+            child: Text(module.label,
+                style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: actif ? FontWeight.w800 : FontWeight.w600,
+                    color: actif
+                        ? AppColors.pourpre
+                        : AppColors.encreSecondaire)),
+          ),
+          if (!porte)
+            Icon(Icons.language, size: 13, color: AppColors.encreEteinte),
+        ],
+      ),
       onTap: () {
         if (dansTiroir) Navigator.of(context).pop();
         _ouvrirModule(module);
@@ -372,56 +380,5 @@ class _ShellBackofficeScreenState extends State<ShellBackofficeScreen> {
               ),
       );
     });
-  }
-}
-
-/// ⭐ V2.29.11 — carton de secours NATIF pour un module de la nav sans
-/// écran Flutter (situation hypothétique : tous les modules actuels sont
-/// portés). Remplace définitivement le repli WebView de la V2.16.
-class _ModuleEnPreparation extends StatelessWidget {
-  final Espace espace;
-  final ModuleNav module;
-  const _ModuleEnPreparation({required this.espace, required this.module});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.fond,
-      appBar: AppBar(
-        backgroundColor: AppColors.pourpre,
-        foregroundColor: Colors.white,
-        title: Text(module.label,
-            style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800)),
-      ),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(module.label.contains('R2')
-                  ? Icons.storage_outlined
-                  : Icons.widgets_outlined,
-                  size: 46, color: AppColors.orFonce),
-              const SizedBox(height: 14),
-              Text('« ${module.label} » arrive bientôt en natif',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.encre)),
-              const SizedBox(height: 8),
-              Text(
-                  'Ce module de ${espace.titre} n\'a pas encore son écran '
-                  'Flutter — il est en cours de portage, comme tous les '
-                  'autres modules du back-office.',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                      fontSize: 13, color: AppColors.encreMoyen, height: 1.5)),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 }
