@@ -122,6 +122,10 @@ class LiveChatMessageModel {
 
 /// Bundle de livraison viewer — réponse de `GET /api/live/[id]/stream`
 /// (V3.22 web). `mode` décide COMMENT le viewer regarde :
+///   - `youtube` : ⭐ V2.29.14 — direct YouTube intégré (lancé depuis
+///     YouTube Studio ou multistream back-office — lecteur WebView dans
+///     l'écran du live, comme le site web ; « suivre le live sans aller
+///     forcément sur YouTube ») ;
 ///   - `hls`    : mode YouTube — playlist(s) HLS, 0 participant facturé ;
 ///   - `webrtc` : spectateur LiveKit (repli si l'egress HLS échoue) ;
 ///   - `agora`  : rôle AUDIENCE (reçoit, n'interagit jamais) ;
@@ -132,6 +136,7 @@ class LiveStreamBundleModel {
   final String? provider;
   final String? reason;
   final List<String> hlsUrls;
+  final String? youtubeUrl;
   final String? livekitUrl;
   final String? livekitToken;
   final String? agoraAppId;
@@ -146,6 +151,7 @@ class LiveStreamBundleModel {
     this.provider,
     this.reason,
     this.hlsUrls = const [],
+    this.youtubeUrl,
     this.livekitUrl,
     this.livekitToken,
     this.agoraAppId,
@@ -156,6 +162,7 @@ class LiveStreamBundleModel {
     this.dailyToken,
   });
 
+  bool get estYoutube => mode == 'youtube';
   bool get estHls => mode == 'hls';
   bool get estWebrtc => mode == 'webrtc';
   bool get estAgora => mode == 'agora';
@@ -171,6 +178,9 @@ class LiveStreamBundleModel {
       hlsUrls: hls is Map && hls['urls'] is List
           ? (hls['urls'] as List).map((u) => u.toString()).toList()
           : const [],
+      // ⭐ V2.29.14 — URL du direct YouTube (mode `youtube`, arbitrage web
+      // V4.59 : priorité au direct YouTube quand il est connu).
+      youtubeUrl: json['youtubeUrl'] as String?,
       livekitUrl: json['livekit'] is Map
           ? json['livekit']['url'] as String?
           : null,

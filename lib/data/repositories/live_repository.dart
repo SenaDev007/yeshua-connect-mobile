@@ -109,6 +109,22 @@ class LiveRepository {
     return 0;
   }
 
+  /// ⭐ V2.29.14 — STATS PUBLIQUES DU LIVE — `GET /api/live/[id]/stats`
+  /// (parité web : le viewer web y lit déjà status/youtubeUrl à 3 s).
+  /// Sert surtout à DÉCOUVRIR LE REPLAY après la fin d'un direct : dès que
+  /// YouTube a archivé la VOD, la même URL du direct sert de replay —
+  /// l'écran « live terminé » l'offre en lecture intégrée.
+  /// Retourne { status, youtubeUrl, isPaused, viewerCount } (null si erreur).
+  Future<Map<String, dynamic>?> stats(String liveId) async {
+    try {
+      final data = await _api.getJson('/api/live/$liveId/stats');
+      if (data is Map) return Map<String, dynamic>.from(data);
+    } catch (_) {
+      // Réseau / route indisponible → null (le prochain cycle retente).
+    }
+    return null;
+  }
+
   /// ⭐ V1.6 — PARITÉ WEB V3.39 : compteur de likes du live.
   /// `GET /api/live/[id]/like` → { likes } (colonne LiveStream.likes,
   /// incrément atomique côté serveur — route publique, viewers anonymes).

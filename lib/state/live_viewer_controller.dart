@@ -36,11 +36,18 @@ import '../core/app/au_premier_plan.dart';
 import '../data/repositories/live_repository.dart';
 
 /// Mode d'affichage courant du viewer.
-enum LiveViewerMode { chargement, hls, webrtc, agora, daily, eteint, erreur }
+/// ⭐ V2.29.14 — mode `youtube` ajouté : direct YouTube lancé depuis
+/// YouTube Studio (aucune room LiveKit) OU multistream YouTube d'un live
+/// back-office — lecteur YouTube intégré dans l'écran du live, comme le
+/// site web. Le live YouTube auto-détecté (push + lecture in-app + replay
+/// automatique) passe par ce mode.
+enum LiveViewerMode { chargement, youtube, hls, webrtc, agora, daily, eteint, erreur }
 
 extension LiveViewerModeX on LiveViewerMode {
   String get libelle {
     switch (this) {
+      case LiveViewerMode.youtube:
+        return 'YouTube';
       case LiveViewerMode.hls:
         return 'YouTube';
       case LiveViewerMode.webrtc:
@@ -74,6 +81,14 @@ class LiveViewerState {
   /// Lecteur HLS (mode YouTube) — géré par le contrôleur.
   final VideoPlayerController? controleurHls;
 
+  /// ⭐ V2.29.14 — URL du direct YouTube (mode `youtube`) — rendue par le
+  /// lecteur WebView de l'écran.
+  final String? urlYoutube;
+
+  /// ⭐ V2.29.14 — URL du REPLAY découverte après la fin du direct
+  /// (l'écran « live terminé » propose alors de revoir en intégralité).
+  final String? urlReplay;
+
   /// Piste vidéo distante LiveKit (mode webrtc — repli local).
   final RemoteVideoTrack? pisteVideoLiveKit;
 
@@ -93,6 +108,8 @@ class LiveViewerState {
     this.controleurHls,
     this.pisteVideoLiveKit,
     this.uidAgora,
+    this.urlYoutube,
+    this.urlReplay,
   });
 
   LiveViewerState copyWith({
@@ -113,6 +130,10 @@ class LiveViewerState {
     bool clearPisteVideo = false,
     int? uidAgora,
     bool clearUidAgora = false,
+    String? urlYoutube,
+    bool clearUrlYoutube = false,
+    String? urlReplay,
+    bool clearUrlReplay = false,
   }) =>
       LiveViewerState(
         live: live ?? this.live,
@@ -130,6 +151,8 @@ class LiveViewerState {
             ? null
             : (pisteVideoLiveKit ?? this.pisteVideoLiveKit),
         uidAgora: clearUidAgora ? null : (uidAgora ?? this.uidAgora),
+        urlYoutube: clearUrlYoutube ? null : (urlYoutube ?? this.urlYoutube),
+        urlReplay: clearUrlReplay ? null : (urlReplay ?? this.urlReplay),
       );
 }
 
@@ -155,6 +178,8 @@ class LiveViewerController extends StateNotifier<LiveViewerState> {
   String? _dernierMessageIso;
   String? _modeApplique; // éviter les reconnexions inutiles.
   String? _urlHlsActive;
+  String? _urlYoutubeActive; // ⭐ V2.29.14 — anti-thrash du mode youtube.
+  int _ticksReplay = 0; // ⭐ V2.29.14 — sonde replay (~20 s) après la fin.
   bool _detruit = false;
   bool _applicationEnVol = false;
 
@@ -239,7 +264,23 @@ class LiveViewerController extends StateNotifier<LiveViewerState> {
             ? LiveViewerMode.eteint
             : null,
       );
-      if (eteint) await _couperSessions();
+      if (eteint) {
+        await _couperSessions();
+        // ⭐ V2.29.14 — SONDE REPLAY (~20 s) : quand le direct est terminé,
+        // le serveur finalise l'enregistrement YouTube (V4.59) — la MÊME
+        // URL du direct devient le replay. On sonde les stats publiques
+        // jusqu'à la trouver pour l'offrir à l'écran « live terminé ».
+        _ticksReplay++;
+        if (state.urlReplay == null && _ticksReplay >= 7) {
+          _ticksReplay = 0;
+          final st = await _repo.stats(liveId);
+          if (_detruit || st == null) return;
+          final url = (st['youtubeUrl'] as String?)?.trim();
+          if (url != null && url.isNotEmpty) {
+            state = state.copyWith(urlReplay: url);
+          }
+        }
+      }
     } catch (_) {
       // Silencieux.
     }
@@ -298,20 +339,39 @@ class LiveViewerController extends StateNotifier<LiveViewerState> {
       return;
     }
 
-    // Rien à faire si le mode ET l'URL HLS sont identiques (pas de thrash).
+    // Rien à faire si le mode ET l'URL du flux sont identiques (pas de
+    // thrash). ⭐ V2.29.14 — le mode youtube compare son URL.
     if (bundle.mode == _modeApplique) {
+      if (bundle.estYoutube && bundle.youtubeUrl != null &&
+          bundle.youtubeUrl == _urlYoutubeActive) {
+        return;
+      }
       if (bundle.estHls &&
           bundle.hlsUrls.isNotEmpty &&
           bundle.hlsUrls.first == _urlHlsActive) {
         return;
       }
-      if (!bundle.estHls) return;
+      if (!bundle.estHls && !bundle.estYoutube) return;
     }
 
     _applicationEnVol = true;
     try {
       await _couperSessions();
       switch (bundle.mode) {
+        // ⭐ V2.29.14 — MODE YOUTUBE : direct YouTube intégré (WebView de
+        // l'écran). Aucune session média à ouvrir ici : le lecteur vit
+        // dans le widget, piloté par l'URL de l'état.
+        case 'youtube':
+          if (bundle.youtubeUrl == null || bundle.youtubeUrl!.isEmpty) {
+            throw 'URL YouTube du direct indisponible';
+          }
+          _urlYoutubeActive = bundle.youtubeUrl;
+          _modeApplique = 'youtube';
+          state = state.copyWith(
+            mode: LiveViewerMode.youtube,
+            urlYoutube: bundle.youtubeUrl,
+            clearErreur: true,
+          );
         case 'hls':
           await _demarrerHls(bundle);
         case 'webrtc':

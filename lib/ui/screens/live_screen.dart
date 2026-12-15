@@ -18,6 +18,12 @@ import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
+// ⭐ V2.29.14 — lecteur YouTube intégré du direct (mode `youtube`) :
+// WebView embed comme le site web — « suivre le live sans aller forcément
+// sur YouTube ».
+import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart'
+    show AndroidWebViewController;
 
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
@@ -28,6 +34,9 @@ import '../../state/auth_controller.dart';
 import '../../state/live_viewer_controller.dart';
 import '../widgets/avatar_widget.dart';
 import '../widgets/contenu_widgets.dart';
+// ⭐ V2.29.14 — replay du direct terminé : lecteur YouTube du module
+// Vidéos (lecture intégrée, même lecteur que les vidéos du catalogue).
+import 'lecteur_youtube_screen.dart';
 
 class LiveScreen extends ConsumerStatefulWidget {
   const LiveScreen({super.key, this.liveId});
@@ -275,6 +284,8 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
   /// durée et les fonds d'attente — parité des états avec le viewer web).
   bool _fluxAffiche(LiveViewerState etat) {
     switch (etat.mode) {
+      case LiveViewerMode.youtube:
+        return etat.urlYoutube != null;
       case LiveViewerMode.hls:
         return etat.controleurHls != null;
       case LiveViewerMode.webrtc:
@@ -359,6 +370,17 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
         // ⭐ V2.26 — écran « Le live est en cours » avec MINIATURE en fond
         // (web L1082) : radio rouge pulsante + connexion au direct.
         return _AttenteLive(live: etat.live, demarrage: true);
+      // ⭐ V2.29.14 — MODE YOUTUBE : direct YouTube INTÉGRÉ (WebView) —
+      // lancé depuis YouTube Studio OU multistream back-office. Le fidèle
+      // suit le live DANS l'app, sans aller sur YouTube (demande du
+      // pasteur), avec le chat et les réactions de l'écran du live.
+      case LiveViewerMode.youtube:
+        return etat.urlYoutube == null
+            ? _AttenteLive(live: etat.live, demarrage: false)
+            : _LecteurYoutubeLive(
+                urlYoutube: etat.urlYoutube!,
+                titre: etat.live?.title ?? 'Live du ministère',
+              );
       case LiveViewerMode.hls:
         return etat.controleurHls == null
             ? _AttenteLive(live: etat.live, demarrage: false)
@@ -528,6 +550,35 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                   color: AppColors.texteSecondaire, fontSize: 13.5),
             ),
             const SizedBox(height: 14),
+            // ⭐ V2.29.14 — REPLAY AUTOMATIQUE : dès que l'enregistrement
+            // YouTube est finalisé côté serveur (V4.59 web — même processus
+            // que les lives du back-office), l'URL du direct devient le
+            // replay et est offerte ICI, en lecture intégrée dans l'app
+            // (LecteurYoutubeScreen = lecteur du module Vidéos).
+            if (etat.urlReplay != null) ...[
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.or,
+                  foregroundColor: Colors.black,
+                ),
+                onPressed: () {
+                  final id = _idYoutubeDe(etat.urlReplay!);
+                  if (id == null) return;
+                  Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => LecteurYoutubeScreen(
+                      videoId: id,
+                      titre: etat.live?.title ?? 'Replay du live',
+                    ),
+                  ));
+                },
+                icon: const Icon(Icons.play_circle_fill, size: 20),
+                label: const Text(
+                  'Revoir le replay',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
             OutlinedButton.icon(
               style: OutlinedButton.styleFrom(foregroundColor: AppColors.or),
               onPressed: () {
@@ -1775,6 +1826,217 @@ class _AttenteLiveState extends State<_AttenteLive>
             },
           ),
         ),
+      ],
+    );
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+//  ⭐ V2.29.14 — LECTEUR YOUTUBE INTÉGRÉ DU DIRECT (mode `youtube`)
+// ============================================================================
+// Le direct YouTube — lancé depuis YouTube Studio (aucune room LiveKit) OU
+// multistream d'un live back-office — est regardé ICI, dans l'écran du
+// live : le fidèle suit le direct DANS l'app (chat, réactions, viewers),
+// sans être renvoyé sur YouTube (demande du pasteur). Même approche que le
+// lecteur du module Vidéos (page_video_screen.dart) : WebView sur l'URL
+// embed, UA Chrome mobile, sonde d'erreur .ytp-error, « Ouvrir sur
+// YouTube » en dernier recours.
+// ============================================================================
+
+/// Extrait l'identifiant YouTube (11 caractères) d'une URL watch/embed/
+/// youtu.be/live/shorts — miroir Dart d'extractYoutubeId (web).
+String? _idYoutubeDe(String url) {
+  final match = RegExp(
+    r'(?:youtube\.com/(?:watch\?v=|embed/|shorts/|live/)|youtu\.be/)([A-Za-z0-9_-]{11})',
+  ).firstMatch(url);
+  return match?.group(1);
+}
+
+class _LecteurYoutubeLive extends StatefulWidget {
+  final String urlYoutube;
+  final String titre;
+
+  const _LecteurYoutubeLive({
+    required this.urlYoutube,
+    required this.titre,
+  });
+
+  @override
+  State<_LecteurYoutubeLive> createState() => _LecteurYoutubeLiveState();
+}
+
+class _LecteurYoutubeLiveState extends State<_LecteurYoutubeLive> {
+  WebViewController? _controleur;
+  bool _erreur = false;
+  bool _chargement = true;
+  Timer? _garde;
+  Timer? _sonde;
+  int _tentative = 0;
+
+  static const _uaChromeMobile =
+      'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 '
+      '(KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36';
+
+  @override
+  void initState() {
+    super.initState();
+    _controleur = _creer();
+  }
+
+  @override
+  void dispose() {
+    _garde?.cancel();
+    _sonde?.cancel();
+    super.dispose();
+  }
+
+  String get _urlEmbed {
+    final videoId = _idYoutubeDe(widget.urlYoutube);
+    // videoId garanti par le contrôleur (le mode youtube n'est appliqué
+    // qu'avec une URL YouTube valide) — repli défensif sur l'URL brute.
+    if (videoId == null) return widget.urlYoutube;
+    return 'https://www.youtube.com/embed/$videoId'
+        '?autoplay=1&rel=0&modestbranding=1&playsinline=1&hl=fr';
+  }
+
+  WebViewController _creer() {
+    final controleur = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(const Color(0xFF000000))
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onPageFinished: (_) {
+            _garde?.cancel();
+            if (mounted) setState(() => _chargement = false);
+            _armerSonde();
+          },
+          onWebResourceError: (e) {
+            if (e.isForMainFrame == true && mounted) {
+              setState(() => _erreur = true);
+            }
+          },
+        ),
+      )
+      // UA CHROME MOBILE : YouTube doit voir un vrai navigateur — l'UA
+      // générique des WebViews déclenche ses écrans d'erreur (V2.9).
+      ..setUserAgent(_uaChromeMobile);
+    if (controleur.platform is AndroidWebViewController) {
+      (controleur.platform as AndroidWebViewController)
+          .setMediaPlaybackRequiresUserGesture(false);
+    }
+    controleur.loadRequest(
+      Uri.parse(_tentative == 0 ? _urlEmbed : '$_urlEmbed&_r=$_tentative'),
+    );
+    _armerGarde();
+    return controleur;
+  }
+
+  /// Garde 25 s : si la page embed ne charge pas du tout → état d'erreur.
+  void _armerGarde() {
+    _garde?.cancel();
+    _garde = Timer(const Duration(seconds: 25), () {
+      if (mounted && _chargement) setState(() => _erreur = true);
+    });
+  }
+
+  /// Sonde JS : l'écran d'erreur YouTube (.ytp-error) n'émet AUCUN signal
+  /// WebView — on interroge la page (même origine) toutes les 2,5 s
+  /// pendant ~75 s (comme le lecteur du module Vidéos).
+  void _armerSonde() {
+    _sonde?.cancel();
+    var essais = 0;
+    _sonde = Timer.periodic(const Duration(milliseconds: 2500), (t) async {
+      essais++;
+      if (!mounted || essais > 30) {
+        t.cancel();
+        return;
+      }
+      if (essais == 1) return; // laisser le lecteur s'initialiser
+      try {
+        final c = _controleur;
+        if (c == null) return;
+        final brut = await c.runJavaScriptReturningResult(
+          '(function(){return document.querySelector(".ytp-error") != null'
+          ' ? "1" : "0";})()',
+        );
+        if (brut.toString().contains('1')) {
+          t.cancel();
+          if (mounted) setState(() => _erreur = true);
+        }
+      } catch (_) {
+        // Page en transition — sonde suivante.
+      }
+    });
+  }
+
+  /// « Réessayer » : remonte complètement le lecteur (nouvelle WebView).
+  void _reessayer() {
+    setState(() {
+      _erreur = false;
+      _chargement = true;
+      _tentative++;
+      _controleur = _creer();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_erreur) {
+      return Container(
+        color: Colors.black,
+        alignment: Alignment.center,
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.error_outline, size: 36, color: AppColors.or),
+            const SizedBox(height: 10),
+            const Text(
+              'Impossible d’afficher le direct intégré.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppColors.texte, fontSize: 13),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.or,
+                  ),
+                  onPressed: _reessayer,
+                  icon: const Icon(Icons.refresh, size: 16),
+                  label: const Text('Réessayer'),
+                ),
+                const SizedBox(width: 12),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.orPastel,
+                  ),
+                  onPressed: () {
+                    final uri = Uri.parse(widget.urlYoutube);
+                    launchUrl(uri, mode: LaunchMode.externalApplication);
+                  },
+                  icon: const Icon(Icons.open_in_new, size: 16),
+                  label: const Text('YouTube'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        WebViewWidget(controller: _controleur!),
+        if (_chargement)
+          Container(
+            color: Colors.black,
+            alignment: Alignment.center,
+            child: const CircularProgressIndicator(color: AppColors.or),
+          ),
       ],
     );
   }
