@@ -252,8 +252,8 @@ class _EtatErreur extends StatelessWidget {
             Text(
               horsLigne
                   ? 'La lecture des vidéos nécessite une connexion Internet.'
-                  : 'Cette vidéo n\'a pas pu être chargée (le lecteur TikTok '
-                      'peut être momentanément saturé).',
+                  : 'Cette vidéo n\'a pas pu être chargée par le lecteur '
+                      'intégré — réessayez ou ouvrez-la sur la plateforme.',
               textAlign: TextAlign.center,
               style: const TextStyle(
                 color: AppColors.texteSecondaire,
@@ -280,12 +280,25 @@ class _EtatErreur extends StatelessWidget {
                 ),
                 onPressed: onOuvrirTiktok,
                 icon: const Icon(Icons.open_in_new, size: 17),
-                label: const Text('Ouvrir dans TikTok'),
+                // ⭐ V2.29.16 — libellé ADAPTÉ au média chargé (le lecteur
+                // web accueille aussi les liens YouTube courts et les pages
+                // web quelconques — plus seulement les embeds TikTok).
+                label: Text(_libelleOuverture(lienTiktok)),
               ),
             ],
           ],
         ),
       ),
     );
+  }
+
+  /// Libellé du bouton de repli externe, selon la plateforme du lien.
+  static String _libelleOuverture(String? lien) {
+    final hote = (lien ?? '').toLowerCase();
+    if (hote.contains('youtube') || hote.contains('youtu.be')) {
+      return 'Ouvrir dans YouTube';
+    }
+    if (hote.contains('tiktok')) return 'Ouvrir dans TikTok';
+    return 'Ouvrir dans le navigateur';
   }
 }

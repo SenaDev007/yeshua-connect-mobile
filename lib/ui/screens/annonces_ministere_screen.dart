@@ -25,6 +25,7 @@ import 'package:video_player/video_player.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/utils/lien_video.dart';
 import '../../core/utils/markdown_texte.dart';
 import '../../data/models/contenu_models.dart';
 import '../../state/contenu_controller.dart';
@@ -350,6 +351,12 @@ class _MiniatureVideoState extends State<_MiniatureVideo> {
   VideoPlayerController? _controleur;
   bool _prete = false;
 
+  /// ⭐ V2.29.16 — vignette RÉELLE des publications à LIEN YouTube : la
+  /// 1ʳᵉ image officielle servie par i.ytimg.com (le lecteur natif ne peut
+  /// pas extraire une frame d'une page YouTube — avant, ces cartes
+  /// n'affichaient qu'un poster/dégradé).
+  String? _vignetteYoutube;
+
   @override
   void initState() {
     super.initState();
@@ -361,10 +368,23 @@ class _MiniatureVideoState extends State<_MiniatureVideo> {
   Future<void> _preparer() async {
     final url = widget.publication.videoUrl;
     if (url.isEmpty) return;
-    // ⭐ V2.18.10 — LIEN de plateforme (YouTube/TikTok) : pas de contrôleur
+    // ⭐ V2.29.16 — LIEN de plateforme (YouTube/TikTok) : pas de contrôleur
     // video_player (aucun flux MP4 exploitable) — l'appui routera vers le
-    // lecteur dédié ; la miniature reste le poster/dégradé du ministère.
-    if (_idYoutube(url) != null || _urlEmbedTiktok(url) != null) return;
+    // lecteur dédié via l'analyse PARTAGÉE (lib/core/utils/lien_video.dart,
+    // miroir web src/lib/video-embed.ts) : TOUS les formats de partage sont
+    // reconnus (watch, youtu.be, shorts, EMBED, live, TikTok courts…).
+    final analyse = analyserLienVideo(url);
+    if (analyse != null) {
+      if (analyse.genre == 'youtube' && analyse.idYoutube.isNotEmpty) {
+        if (mounted) {
+          setState(() => _vignetteYoutube = miniatureYoutube(analyse.idYoutube));
+        }
+      }
+      return;
+    }
+    // ⭐ V2.29.16 — tout autre LIEN (ni plateforme, ni fichier média) : le
+    // lecteur natif ne peut rien en tirer — l'appui ouvrira le lecteur web.
+    if (!estUrlFichierVideo(url)) return;
     final ctl = VideoPlayerController.networkUrl(Uri.parse(url));
     _controleur = ctl;
     try {
@@ -396,23 +416,6 @@ class _MiniatureVideoState extends State<_MiniatureVideo> {
     super.dispose();
   }
 
-  /// Identifiant YouTube si [url] est un lien YouTube, null sinon.
-  static String? _idYoutube(String url) {
-    final u = url.trim();
-    final m =
-        RegExp(r'v=([a-zA-Z0-9_-]{11})').firstMatch(u) ??
-        RegExp(r'youtu\.be/([a-zA-Z0-9_-]{11})').firstMatch(u) ??
-        RegExp(r'youtube\.com/shorts/([a-zA-Z0-9_-]{11})').firstMatch(u) ??
-        RegExp(r'youtube\.com/live/([a-zA-Z0-9_-]{11})').firstMatch(u);
-    return m?.group(1);
-  }
-
-  /// URL d'embed TikTok si [url] est un lien TikTok, null sinon.
-  static String? _urlEmbedTiktok(String url) {
-    final tk = RegExp(r'tiktok\.com/@[^/]+/video/(\d{6,})').firstMatch(url.trim());
-    return tk == null ? null : 'https://www.tiktok.com/embed/v2/${tk.group(1)}';
-  }
-
   @override
   Widget build(BuildContext context) {
     final aPoster = widget.publication.imageUrl.isNotEmpty;
@@ -424,45 +427,63 @@ class _MiniatureVideoState extends State<_MiniatureVideo> {
       borderRadius: BorderRadius.circular(10),
       child: GestureDetector(
         onTap: () {
-          // ⭐ V2.18.10 — routage par nature du média :
-          //   · lien YouTube   → LecteurYoutubeScreen (lecteur officiel
-          //     youtube_player_iframe — l'iframe brute renvoie l'erreur 153) ;
-          //   · lien TikTok    → LecteurWebScreen (embed officiel v2) ;
+          // ⭐ V2.29.16 — routage par nature du média via l'analyse PARTAGÉE
+          // (lib/core/utils/lien_video.dart) — miroir web V4.65 :
+          //   · lien YouTube (watch, youtu.be, shorts, EMBED, live, m./music.)
+          //     → LecteurYoutubeScreen (lecteur officiel youtube_player_iframe) ;
+          //   · lien TikTok avec ID numérique → LecteurWebScreen (embed officiel v2) ;
+          //   · lien TikTok COURT (vm.tiktok.com, t/) / autre lien web
+          //     → LecteurWebScreen (lien brut dans la webview) ;
           //   · fichier hébergé → LecteurVideoScreen (MP4/HLS natif).
+          // AVANT : les formats non reconnus partaient au lecteur natif qui
+          // échouait TOUJOURS — « Cette vidéo n'a pas pu être chargée ».
           final urlMedia = widget.publication.videoUrl;
-          final idYoutube = _idYoutube(urlMedia);
-          if (idYoutube != null) {
-            Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => LecteurYoutubeScreen(
-                  videoId: idYoutube,
-                  titre: widget.publication.titre,
-                ),
-              ),
-            );
-          } else {
-            final embedTiktok = _urlEmbedTiktok(urlMedia);
-            if (embedTiktok != null) {
+          final analyse = analyserLienVideo(urlMedia);
+          if (analyse != null) {
+            if (analyse.genre == 'youtube' && analyse.idYoutube.isNotEmpty) {
               Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => LecteurWebScreen(
-                    url: embedTiktok,
+                  builder: (_) => LecteurYoutubeScreen(
+                    videoId: analyse.idYoutube,
                     titre: widget.publication.titre,
-                    // Dernier recours si l'embed est bloqué : la page réelle.
-                    lienTiktok: urlMedia,
                   ),
                 ),
               );
             } else {
               Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => LecteurVideoScreen(
-                    url: urlMedia,
+                  builder: (_) => LecteurWebScreen(
+                    url: analyse.urlEmbedTiktok ?? analyse.urlBrute,
                     titre: widget.publication.titre,
+                    // Dernier recours si l'embed est bloqué : la page réelle.
+                    lienTiktok: analyse.urlBrute,
                   ),
                 ),
               );
             }
+            return;
+          }
+          if (estUrlFichierVideo(urlMedia)) {
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => LecteurVideoScreen(
+                  url: urlMedia,
+                  titre: widget.publication.titre,
+                ),
+              ),
+            );
+          } else {
+            // ⭐ V2.29.16 — repli élégant : le lecteur WEB ouvre le lien
+            // (au lieu du lecteur natif qui échouait systématiquement sur
+            // une page web).
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => LecteurWebScreen(
+                  url: urlMedia,
+                  titre: widget.publication.titre,
+                ),
+              ),
+            );
           }
         },
         child: AspectRatio(
@@ -482,7 +503,22 @@ class _MiniatureVideoState extends State<_MiniatureVideo> {
                     child: VideoPlayer(_controleur!),
                   ),
                 )
-              // ② pendant le chargement ou si la vidéo est indisponible :
+              // ⭐ V2.29.16 — ② LIEN YouTube : la VRAIE miniature officielle
+              // de la vidéo (i.ytimg.com) — repli sur le poster/dégradé si
+              // l'image est indisponible.
+              else if (_vignetteYoutube != null)
+                Image.network(
+                  _vignetteYoutube!,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => aPoster
+                      ? Image.network(
+                          widget.publication.imageUrl,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => const _FondVideo(),
+                        )
+                      : const _FondVideo(),
+                )
+              // ③ pendant le chargement ou si la vidéo est indisponible :
               // image de couverture si définie, sinon dégradé du ministère.
               else if (aPoster)
                 Image.network(
