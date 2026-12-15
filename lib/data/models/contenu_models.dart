@@ -403,6 +403,43 @@ class AnnonceMinistereModele {
 
   /// ⭐ V2.18.8 — est-ce une ACTUALITÉ (et non une annonce classique) ?
   bool get estActualite => type == 'actualite';
+
+  /// Date de publication parsée (null si absente ou illisible).
+  DateTime? get datePublication => DateTime.tryParse(publieLe);
+}
+
+/// ⭐ V2.29.13 — TRI PROFESSIONNEL DES PUBLICATIONS (parité web V4.58,
+/// directive du pasteur : « lorsqu'on fait une annonce, la dernière annonce
+/// ou la dernière actualité doit être vue en premier ; à la une et urgent
+/// doivent JOUER leur rôle ») :
+///   · 1re zone — MISE EN AVANT TEMPORAIRE (48 h) : les URGENTES
+///     (catégorie « urgence ») puis les À LA UNE (aLaUne) publiées depuis
+///     moins de 48 h, date décroissante dans chaque groupe ;
+///   · 2de zone — TOUT LE RESTE, date décroissante : la dernière
+///     publication est TOUJOURS la première vue.
+/// Après 48 h, une mise en avant retombe dans le fil chronologique :
+/// aucune vieille « une » ne masque plus une publication fraîche (avant,
+/// un vieux « à la une » épinglé repoussait toute nouvelle annonce en
+/// deuxième position). Partagé par la page Annonces et le bandeau d'accueil.
+const DureeMiseAvantPublication = Duration(hours: 48);
+
+int trierPublicationsMinistere(
+    AnnonceMinistereModele a, AnnonceMinistereModele b) {
+  final maintenant = DateTime.now();
+  int rang(AnnonceMinistereModele p) {
+    final date = p.datePublication;
+    if (date == null) return 3;
+    final age = maintenant.difference(date);
+    if (age.isNegative || age >= DureeMiseAvantPublication) return 3;
+    if (p.estUrgente) return 0;
+    if (p.aLaUne) return 1;
+    return 2;
+  }
+
+  final rangA = rang(a);
+  final rangB = rang(b);
+  if (rangA != rangB) return rangA - rangB;
+  return b.publieLe.compareTo(a.publieLe);
 }
 
 /// ⭐ V2.18.9 — PHOTO DE LA GALERIE du ministère (web V4.54) : chaque

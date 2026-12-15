@@ -320,23 +320,29 @@ class _TexteDefilantState extends State<_TexteDefilant>
   AnimationController? _controleur;
   double _largeurTexte = 0;
 
+  /* ⭐ V2.29.13 — la mesure a besoin du context (échelle de police
+     système) : elle est donc toujours faite DANS le build. Si le texte ou
+     le style change, on demande une nouvelle mesure au prochain build au
+     lieu de mesurer hors build (l'ancienne didUpdateWidget mesurait sans
+     textScaler → largeur fausse sur les téléphones où la police système
+     est agrandie → texte coupé). */
+  bool _mesureARefaire = false;
+
   // ⭐ V2.26 — MARQUEE CONTINU, copie du CSS web `liveMarquee` :
-  // translateX(100%) → translateX(-100%), boucle linéaire infinie.
+  // entrée par la droite, sortie à gauche, boucle linéaire infinie.
   // Le texte ENTRE par la droite (hors écran) et sort à gauche — dès que
-  // sa queue quitte l'écran, sa tête ré-entre à droite : AUCUN temps mort
-  // (l'ancienne version partait du bord gauche puis restait vide
-  // ~10 s avant de reprendre, et le titre n'était jamais vu en entier).
-  // La vitesse s'adapte à la LONGUEUR du texte (~55 px/s) pour rester
-  // lisible quel que soit le message — le titre COMPLET défile toujours.
+  // sa queue quitte l'écran, sa tête ré-entre à droite : AUCUN temps mort.
+  // ⭐ V2.29.13 — VITESSE RÉDUITE (~35 px/s, parité web V4.58 — retour
+  // utilisateur : « la vitesse est trop élevée, ça joue sur les yeux ») :
+  // la durée s'adapte à la LONGUEUR du texte pour rester lisible quel que
+  // soit le message — le titre COMPLET défile toujours.
   @override
   void didUpdateWidget(covariant _TexteDefilant ancien) {
     super.didUpdateWidget(ancien);
-    // Le texte a changé (nouveau live / nouvelle date) → mesure +
-    // redémarrage propre de l'animation avec la bonne durée.
-    if (ancien.texte != widget.texte) {
-      _controleur?.dispose();
-      _controleur = null;
-      setState(() => _largeurTexte = _mesurer());
+    // Le texte ou le style a changé (nouveau live / nouvelle date) →
+    // mesure refaite au prochain build + redémarrage propre de l'anim.
+    if (ancien.texte != widget.texte || ancien.style != widget.style) {
+      _mesureARefaire = true;
     }
   }
 
@@ -346,18 +352,24 @@ class _TexteDefilantState extends State<_TexteDefilant>
     super.dispose();
   }
 
-  double _mesurer() {
+  /// Mesure la largeur INTRINSÈQUE du texte avec l'échelle de police
+  /// système (textScaler) — sinon la largeur mesurée diffère de la largeur
+  /// rendue sur les appareils où la police est agrandie, et le Text est
+  /// coupé à la largeur de la bande (troncature).
+  double _mesurer(BuildContext context) {
     final painter = TextPainter(
       text: TextSpan(text: widget.texte, style: widget.style),
       textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
     )..layout(maxWidth: double.infinity);
     return painter.width;
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_controleur == null) {
-      _largeurTexte = _mesurer();
+    if (_controleur == null || _mesureARefaire) {
+      _largeurTexte = _mesurer(context);
+      _mesureARefaire = false;
     }
     return ClipRect(
       child: LayoutBuilder(
@@ -366,7 +378,7 @@ class _TexteDefilantState extends State<_TexteDefilant>
           // Distance totale : bord droit → bord gauche (style web).
           final piste = vmax + _largeurTexte;
           final duree = Duration(
-              milliseconds: (piste / 55 * 1000).round().clamp(8000, 60000));
+              milliseconds: (piste / 35 * 1000).round().clamp(12000, 90000));
           // Le contrôleur est créé ici (la durée dépend des contraintes) ;
           // un changement de largeur d'écran met juste à jour la durée.
           if (_controleur == null) {
@@ -382,18 +394,20 @@ class _TexteDefilantState extends State<_TexteDefilant>
               // -largeurTexte (queue du texte sortie à gauche) — le texte
               // complet traverse l'écran, sans jamais s'arrêter.
               final x = vmax - _controleur!.value * piste;
-              // ⭐ FIX V2.27.1 — UnconstrainedBox horizontal : le Text
-              // reçoit sa LARGEUR INTRINSÈQUE (jamais coupé à la largeur
-              // de la bande — la troncature V2.26) SANS produire d'infini :
-              // l'OverflowBox V2.27 se taillait à constraints.biggest
-              // (hauteur non bornée d'un SliverToBoxAdapter) → « RenderCon-
-              // strainedOverflowBox object was given an infinite size » →
-              // crash de layout → SEULEMENT le hero restait affiché, tout
-              // le reste de la page d'accueil blanc en release. Ici le box
-              // se taille à la taille FINIE du texte (clampée au parent) et
-              // ClipRect (au-dessus) garde le rôle de masque.
+              // ⭐ FIX V2.29.13 — TRONCATURE CORRIGÉE : constrainedAxis
+              // Axis.VERTICAL (et non horizontal). `constrainedAxis`
+              // désigne l'axe qui RESTE contraint : avec Axis.horizontal
+              // (V2.27.1) la largeur restait bornée à celle de la bande →
+              // tout texte plus long que la bande était COUPÉ (softWrap
+              // false, sans ellipsis) — c'était exactement la troncature
+              // signalée. Avec Axis.vertical, la largeur est LIBRE
+              // (largeur intrinsèque du texte, jamais coupée) et la
+              // hauteur reste bornée à celle de la bande (aucun risque
+              // d'infini dans un SliverToBoxAdapter — l'erreur V2.27 de
+              // l'OverflowBox ne peut pas se reproduire). ClipRect (au-
+              // dessus) garde le rôle de masque pendant la translation.
               return UnconstrainedBox(
-                constrainedAxis: Axis.horizontal,
+                constrainedAxis: Axis.vertical,
                 alignment: Alignment.centerLeft,
                 child: Transform.translate(
                   offset: Offset(x, 0),
@@ -1226,12 +1240,11 @@ class _BandeauPublications extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final contenu = ref.watch(contenuProvider);
 
-    // Tri commun de la page des publications : à la une → urgences → date.
-    final publications = [...contenu.annonces]..sort((a, b) {
-        if (a.aLaUne != b.aLaUne) return a.aLaUne ? -1 : 1;
-        if (a.estUrgente != b.estUrgente) return a.estUrgente ? -1 : 1;
-        return b.publieLe.compareTo(a.publieLe);
-      });
+    // ⭐ V2.29.13 — TRI PROFESSIONNEL (parité web V4.58) : urgences < 48 h
+    // en tête, puis « à la une » < 48 h, puis TOUT par date décroissante —
+    // la dernière publication est toujours la première vue du bandeau.
+    final publications = [...contenu.annonces]
+      ..sort(trierPublicationsMinistere);
     final huit = publications.take(8).toList();
     if (huit.isEmpty) return const SizedBox.shrink();
 
@@ -1282,6 +1295,14 @@ class _BandeauPublications extends ConsumerWidget {
               final p = huit[i];
               final date = DateTime.tryParse(p.publieLe);
               final estActualite = p.estActualite;
+              // ⭐ V2.29.13 — URGENT / À LA UNE jouent leur rôle : liseré
+              // coloré (rouge pour une urgence, or pour une mise en avant)
+              // + pastille posée sur l'image de couverture.
+              final couleurLiseret = p.estUrgente
+                  ? AppColors.danger
+                  : p.aLaUne
+                      ? AppColors.or
+                      : (estActualite ? AppColors.violetHalo : AppColors.or);
               return GestureDetector(
                 onTap: () => context.push('/app/annonces'),
                 child: Container(
@@ -1290,10 +1311,10 @@ class _BandeauPublications extends ConsumerWidget {
                     color: AppColors.carte,
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(
-                      color: (estActualite
-                              ? AppColors.violetHalo
-                              : AppColors.or)
-                          .withValues(alpha: 0.4),
+                      color: couleurLiseret.withValues(
+                        alpha: (p.estUrgente || p.aLaUne) ? 0.85 : 0.4,
+                      ),
+                      width: (p.estUrgente || p.aLaUne) ? 1.6 : 1,
                     ),
                     boxShadow: [
                       BoxShadow(
@@ -1310,18 +1331,43 @@ class _BandeauPublications extends ConsumerWidget {
                       children: [
                         // Couverture ou médaillon du type (annonce = or,
                         // actualité = violet) — jamais de zone vide.
+                        // ⭐ V2.29.13 — pastille URGENT / À LA UNE posée sur
+                        // l'image (coin haut-gauche) : le rôle de la mise
+                        // en avant se voit d'un coup d'œil, même en balayage.
                         SizedBox(
                           height: 92,
                           width: double.infinity,
-                          child: p.imageUrl.isNotEmpty
-                              ? Image.network(
-                                  p.imageUrl,
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (_, __, ___) =>
-                                      _FondTypePublication(
-                                          estActualite: estActualite),
-                                )
-                              : _FondTypePublication(estActualite: estActualite),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              p.imageUrl.isNotEmpty
+                                  ? Image.network(
+                                      p.imageUrl,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) =>
+                                          _FondTypePublication(
+                                              estActualite: estActualite),
+                                    )
+                                  : _FondTypePublication(
+                                      estActualite: estActualite),
+                              if (p.estUrgente || p.aLaUne)
+                                Positioned(
+                                  left: 8,
+                                  top: 8,
+                                  child: _PastilleMiseAvant(
+                                    libelle: p.estUrgente
+                                        ? 'URGENT'
+                                        : 'À LA UNE',
+                                    couleur: p.estUrgente
+                                        ? AppColors.danger
+                                        : AppColors.or,
+                                    icone: p.estUrgente
+                                        ? Icons.warning_amber_rounded
+                                        : Icons.star_rounded,
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
                         Padding(
                           padding: const EdgeInsets.all(10),
@@ -1432,6 +1478,58 @@ class _FondTypePublication extends StatelessWidget {
           size: 36,
           color: Colors.white.withValues(alpha: 0.85),
         ),
+      ),
+    );
+  }
+}
+
+/// ⭐ V2.29.13 — pastille « URGENT » / « À LA UNE » posée sur l'image de
+/// couverture des cartes compactes du bandeau d'accueil : pilule opaque
+/// lisible sur n'importe quelle photo (fond blanc 92 %, icône + libellé
+/// dans la couleur de la mise en avant). C'est ce qui rend le rôle de la
+/// mise en avant VISIBLE d'un coup d'œil, au lieu d'un drapeau muet.
+class _PastilleMiseAvant extends StatelessWidget {
+  final String libelle;
+  final Color couleur;
+  final IconData icone;
+
+  const _PastilleMiseAvant({
+    required this.libelle,
+    required this.couleur,
+    required this.icone,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.92),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: couleur.withValues(alpha: 0.8), width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.18),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icone, size: 11, color: couleur),
+          const SizedBox(width: 3),
+          Text(
+            libelle,
+            style: TextStyle(
+              color: couleur == AppColors.or ? AppColors.orFonce : couleur,
+              fontSize: 9.5,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.6,
+            ),
+          ),
+        ],
       ),
     );
   }

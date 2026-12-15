@@ -60,13 +60,6 @@ class _AnnoncesMinistereScreenState
   /// ⭐ V2.18.8 — onglet affiché : tout | annonce | actualite.
   String _onglet = 'tout';
 
-  /// Tri commun : mise en avant → urgence → date décroissante.
-  static int _tri(AnnonceMinistereModele a, AnnonceMinistereModele b) {
-    if (a.aLaUne != b.aLaUne) return a.aLaUne ? -1 : 1;
-    if (a.estUrgente != b.estUrgente) return a.estUrgente ? -1 : 1;
-    return b.publieLe.compareTo(a.publieLe);
-  }
-
   @override
   Widget build(BuildContext context) {
     final contenu = ref.watch(contenuProvider);
@@ -76,10 +69,15 @@ class _AnnoncesMinistereScreenState
     }
 
     // ⭐ V2.18.8 — publications filtrées par l'onglet actif.
+    // ⭐ V2.29.13 — TRI PROFESSIONNEL (parité web V4.58) : urgences < 48 h
+    // en tête, puis « à la une » < 48 h, puis TOUT par date décroissante —
+    // la dernière publication est toujours la première vue (avant, un
+    // vieux « à la une » épinglé repoussait toute nouvelle annonce en
+    // deuxième position).
     final publications = contenu.annonces.where((p) {
       if (_onglet == 'tout') return true;
       return p.type == _onglet;
-    }).toList()..sort(_tri);
+    }).toList()..sort(trierPublicationsMinistere);
 
     // ⭐ V2.20.0 — HERO INFORMATIF (retour utilisateur : « le hero n'a
     // qu'une couleur de fond, aucune information »). Le bundle ne
@@ -162,9 +160,26 @@ class _CartePublication extends StatelessWidget {
     final date = DateTime.tryParse(publication.publieLe);
     final estActualite = publication.estActualite;
     final couleurType = estActualite ? AppColors.violetHalo : AppColors.or;
+    // ⭐ V2.29.13 — À LA UNE / URGENT JOUENT LEUR RÔLE (parité web V4.58) :
+    // la carte d'une urgence porte un LISERÉ ROUGE plus épais, celle d'une
+    // mise en avant un LISERÉ OR — visible d'un coup d'œil dans la liste,
+    // en complément des badges et du tri professionnel.
+    final liseresPublication = publication.estUrgente
+        ? const [
+            Color(0xCCB3452E), // rouge urgence 80 %
+            Color(0x99B3452E), // rouge urgence 60 %
+          ]
+        : publication.aLaUne
+            ? const [
+                Color(0xCCC9A227), // or sacré 80 %
+                Color(0x99C9A227), // or sacré 60 %
+              ]
+            : null;
 
     return CarteContenu(
       padding: const EdgeInsets.all(15),
+      liseres: liseresPublication,
+      epaisseurLiseret: liseresPublication != null ? 1.8 : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

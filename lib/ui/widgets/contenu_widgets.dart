@@ -497,22 +497,40 @@ class PuceFiltre extends StatelessWidget {
 /// (parité web V4.47) est désormais CERCLÉE d'un liseré lumineux or →
 /// flamme → violet et posée sur une ombre dorée douce (CarteLumineuse).
 /// Le violet reste réservé aux touches ; la lumière vient du filet.
+/// ⭐ V2.29.13 — `liseres` + `epaisseurLiseret` exposés : une urgence porte
+/// un liseré ROUGE, une mise en avant un liseré OR (page Annonces,
+/// parité web V4.58) — sans toucher aux autres cartes.
 class CarteContenu extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
   final VoidCallback? onTap;
 
+  /// Liseré personnalisé (par défaut : la signature or → flamme → violet).
+  final List<Color>? liseres;
+
+  /// Épaisseur du liseré (par défaut : 1.2 — la valeur de CarteLumineuse).
+  final double? epaisseurLiseret;
+
   const CarteContenu(
       {super.key,
       required this.child,
       this.padding = const EdgeInsets.all(14),
-      this.onTap});
+      this.onTap,
+      this.liseres,
+      this.epaisseurLiseret});
 
   @override
   Widget build(BuildContext context) {
     return CarteLumineuse(
       onTap: onTap,
       padding: padding,
+      liseres: liseres ??
+          const [
+            Color(0x8CC9A227), // or 55 %
+            Color(0x73C2410C), // flamme 45 %
+            Color(0x804C1D95), // violet 50 %
+          ],
+      epaisseurLiseret: epaisseurLiseret ?? 1.2,
       child: child,
     );
   }
