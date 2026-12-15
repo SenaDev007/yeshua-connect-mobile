@@ -30,6 +30,8 @@ import '../../data/models/contenu_models.dart';
 import '../../state/contenu_controller.dart';
 import '../widgets/contenu_widgets.dart';
 import 'lecteur_video_screen.dart';
+import 'lecteur_web_screen.dart';
+import 'lecteur_youtube_screen.dart';
 
 class AnnoncesMinistereScreen extends ConsumerStatefulWidget {
   const AnnoncesMinistereScreen({super.key});
@@ -307,9 +309,10 @@ class _Badge extends StatelessWidget {
 /// ⭐ V2.19.1 — LECTEUR VIDÉO VISIBLE dans la carte (miroir web V4.63) :
 /// miniature 16:9 avec commande de lecture et bandeau « Vidéo de cette
 /// publication ». La vidéo se voit d'emblée — plus de bouton « Regarder la
-/// vidéo ». Un appui ouvre le lecteur intégré du ministère
-/// (LecteurVideoScreen) : la lecture reste dans l'app, connexion requise
-/// (exigence du pasteur).
+/// vidéo ». Un appui ouvre le lecteur adapté à la nature du média
+/// (V2.18.10 : lien YouTube → LecteurYoutubeScreen, lien TikTok →
+/// LecteurWebScreen, fichier hébergé → LecteurVideoScreen) : la lecture
+/// reste dans l'app, connexion requise (exigence du pasteur).
 ///
 /// ⭐ V2.20.0 — VRAIE MINIATURE (retour utilisateur : « on ne voit pas la
 /// miniature réelle des vidéos, juste des dégradés violets/noirs »). La
@@ -343,6 +346,10 @@ class _MiniatureVideoState extends State<_MiniatureVideo> {
   Future<void> _preparer() async {
     final url = widget.publication.videoUrl;
     if (url.isEmpty) return;
+    // ⭐ V2.18.10 — LIEN de plateforme (YouTube/TikTok) : pas de contrôleur
+    // video_player (aucun flux MP4 exploitable) — l'appui routera vers le
+    // lecteur dédié ; la miniature reste le poster/dégradé du ministère.
+    if (_idYoutube(url) != null || _urlEmbedTiktok(url) != null) return;
     final ctl = VideoPlayerController.networkUrl(Uri.parse(url));
     _controleur = ctl;
     try {
@@ -374,6 +381,23 @@ class _MiniatureVideoState extends State<_MiniatureVideo> {
     super.dispose();
   }
 
+  /// Identifiant YouTube si [url] est un lien YouTube, null sinon.
+  static String? _idYoutube(String url) {
+    final u = url.trim();
+    final m =
+        RegExp(r'v=([a-zA-Z0-9_-]{11})').firstMatch(u) ??
+        RegExp(r'youtu\.be/([a-zA-Z0-9_-]{11})').firstMatch(u) ??
+        RegExp(r'youtube\.com/shorts/([a-zA-Z0-9_-]{11})').firstMatch(u) ??
+        RegExp(r'youtube\.com/live/([a-zA-Z0-9_-]{11})').firstMatch(u);
+    return m?.group(1);
+  }
+
+  /// URL d'embed TikTok si [url] est un lien TikTok, null sinon.
+  static String? _urlEmbedTiktok(String url) {
+    final tk = RegExp(r'tiktok\.com/@[^/]+/video/(\d{6,})').firstMatch(url.trim());
+    return tk == null ? null : 'https://www.tiktok.com/embed/v2/${tk.group(1)}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final aPoster = widget.publication.imageUrl.isNotEmpty;
@@ -385,14 +409,46 @@ class _MiniatureVideoState extends State<_MiniatureVideo> {
       borderRadius: BorderRadius.circular(10),
       child: GestureDetector(
         onTap: () {
-          Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => LecteurVideoScreen(
-                url: widget.publication.videoUrl,
-                titre: widget.publication.titre,
+          // ⭐ V2.18.10 — routage par nature du média :
+          //   · lien YouTube   → LecteurYoutubeScreen (lecteur officiel
+          //     youtube_player_iframe — l'iframe brute renvoie l'erreur 153) ;
+          //   · lien TikTok    → LecteurWebScreen (embed officiel v2) ;
+          //   · fichier hébergé → LecteurVideoScreen (MP4/HLS natif).
+          final urlMedia = widget.publication.videoUrl;
+          final idYoutube = _idYoutube(urlMedia);
+          if (idYoutube != null) {
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => LecteurYoutubeScreen(
+                  videoId: idYoutube,
+                  titre: widget.publication.titre,
+                ),
               ),
-            ),
-          );
+            );
+          } else {
+            final embedTiktok = _urlEmbedTiktok(urlMedia);
+            if (embedTiktok != null) {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => LecteurWebScreen(
+                    url: embedTiktok,
+                    titre: widget.publication.titre,
+                    // Dernier recours si l'embed est bloqué : la page réelle.
+                    lienTiktok: urlMedia,
+                  ),
+                ),
+              );
+            } else {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => LecteurVideoScreen(
+                    url: urlMedia,
+                    titre: widget.publication.titre,
+                  ),
+                ),
+              );
+            }
+          }
         },
         child: AspectRatio(
           aspectRatio: 16 / 9,
