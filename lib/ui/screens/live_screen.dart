@@ -728,12 +728,69 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
   /// city:null, contact:null} (route publique — testée). Le fidèle est
   /// membre du live comme sur le site ; l'inscription est mémorisée par
   /// live pour ne pas re-demander, et le prénom devient le nom du chat.
+  ///
+  /// ⭐ V2.29.15 — ZÉRO FORMULAIRE DE NOM POUR QUELQU'UN D'IDENTIFIÉ (parité
+  /// web V4.61) : l'utilisateur CONNECTÉ (l'admin qui a lancé le direct
+  /// comme tout membre) est inscrit SILENCIEUSEMENT sous son nom de
+  /// compte — le formulaire « Votre prénom » ne s'affiche plus. Il reste
+  /// réservé au visiteur réellement anonyme. Déjà inscrit → simple
+  /// confirmation, sans redemander quoi que ce soit.
   Future<void> _ouvrirPreInscription(LiveStreamModel live) async {
     final prefs = await SharedPreferences.getInstance();
     final dejaInscrit = prefs.getBool('yc_live_inscrit_${live.id}') ?? false;
     final sessionId =
         _idAnonyme ?? 'anon-${DateTime.now().millisecondsSinceEpoch}';
     final nomConnecte = ref.read(authProvider).user?.name ?? '';
+
+    // Déjà inscrit → confirmation légère, aucun formulaire.
+    if (dejaInscrit) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+                'Vous êtes déjà inscrit(e) au direct — vous serez prévenu(e) '
+                'par notification au démarrage.'),
+          ),
+        );
+      }
+      return;
+    }
+
+    // Utilisateur connecté → inscription SILENCIEUSE sous son nom de
+    // compte : pas de sheet, pas de saisie de nom.
+    if (nomConnecte.isNotEmpty) {
+      try {
+        await ApiClient.instance.dio.post(
+          '/api/live-members/register',
+          data: <String, dynamic>{
+            'sessionId': sessionId,
+            'firstName': nomConnecte,
+            'lastName': null,
+            'country': null,
+            'city': null,
+            'contact': null,
+          },
+        );
+        await prefs.setBool('yc_live_inscrit_${live.id}', true);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                  'Inscription confirmée — $nomConnecte. Vous serez prévenu(e) '
+                  'par notification au démarrage.'),
+            ),
+          );
+        }
+      } catch (_) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+                content: Text('Inscription impossible — vérifiez internet.')),
+          );
+        }
+      }
+      return;
+    }
 
     await showModalBottomSheet<void>(
       context: context,
