@@ -50,6 +50,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   final AudioRecorder _enr = AudioRecorder();
   String? _cheminVocal;
 
+  // ⭐ V2.29.17 — MODE SÉLECTION MULTIPLE (façon Telegram/WhatsApp) :
+  // ids des bulles cochées ; non vide = mode sélection actif (l'AppBar
+  // bascule sur « N sélectionnés » + corbeille, la saisie se masque).
+  Set<String> _selection = <String>{};
+  bool get _modeSelection => _selection.isNotEmpty;
+
   @override
   void initState() {
     super.initState();
@@ -158,74 +164,78 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.nuit,
-      appBar: AppBar(
-        titleSpacing: 0,
-        title: Row(
-          children: [
-            AvatarWithPresence(
-              photoUrl: conv?.avatarAffiche(meId),
-              name: titre,
-              online: isDirect && (conv?.otherOf(meId)?.online ?? false),
-              size: 38,
-            ),
-            const SizedBox(width: 10),
-            // ⭐ V2.18.5 — EN-TÊTE CLIQUABLE (parité web V3.4, demande du
-            // pasteur) : taper sur le titre / le nombre de membres ouvre la
-            // liste des membres du canal (comme sur le web).
-            Expanded(
-              child: InkWell(
-                onTap: () => context.push('/app/connect/chat/${widget.conversationId}/membres'),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            titre,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 16),
+      // ⭐ V2.29.17 — en mode sélection, l'AppBar affiche le compteur + la
+      // corbeille (suppression multiple) au lieu du titre / des appels.
+      appBar: _modeSelection
+          ? _appBarSelection(meId)
+          : AppBar(
+              titleSpacing: 0,
+              title: Row(
+                children: [
+                  AvatarWithPresence(
+                    photoUrl: conv?.avatarAffiche(meId),
+                    name: titre,
+                    online: isDirect && (conv?.otherOf(meId)?.online ?? false),
+                    size: 38,
+                  ),
+                  const SizedBox(width: 10),
+                  // ⭐ V2.18.5 — EN-TÊTE CLIQUABLE (parité web V3.4, demande du
+                  // pasteur) : taper sur le titre / le nombre de membres ouvre la
+                  // liste des membres du canal (comme sur le web).
+                  Expanded(
+                    child: InkWell(
+                      onTap: () => context.push('/app/connect/chat/${widget.conversationId}/membres'),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  titre,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 16),
+                                ),
+                              ),
+                              if (isDirect) ...[
+                                const SizedBox(width: 5),
+                                const Icon(Icons.lock_outline, size: 12, color: AppColors.or),
+                              ],
+                            ],
                           ),
-                        ),
-                        if (isDirect) ...[
-                          const SizedBox(width: 5),
-                          const Icon(Icons.lock_outline, size: 12, color: AppColors.or),
+                          Text(
+                            _sousTitre(conv, meId),
+                            style: const TextStyle(
+                              color: AppColors.texteSecondaire,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w400,
+                            ),
+                          ),
                         ],
-                      ],
-                    ),
-                    Text(
-                      _sousTitre(conv, meId),
-                      style: const TextStyle(
-                        color: AppColors.texteSecondaire,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w400,
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
+              actions: [
+                IconButton(
+                  tooltip: 'Appel audio',
+                  icon: const Icon(Icons.call_outlined, color: AppColors.or),
+                  onPressed: () => _appeler(video: false),
+                ),
+                IconButton(
+                  tooltip: 'Appel vidéo',
+                  icon: const Icon(Icons.videocam_outlined, color: AppColors.or),
+                  onPressed: () => _appeler(video: true),
+                ),
+                IconButton(
+                  tooltip: 'Membres',
+                  icon: const Icon(Icons.people_outline, color: AppColors.orPastel),
+                  onPressed: () => context.push('/app/connect/chat/${widget.conversationId}/membres'),
+                ),
+              ],
             ),
-          ],
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'Appel audio',
-            icon: const Icon(Icons.call_outlined, color: AppColors.or),
-            onPressed: () => _appeler(video: false),
-          ),
-          IconButton(
-            tooltip: 'Appel vidéo',
-            icon: const Icon(Icons.videocam_outlined, color: AppColors.or),
-            onPressed: () => _appeler(video: true),
-          ),
-          IconButton(
-            tooltip: 'Membres',
-            icon: const Icon(Icons.people_outline, color: AppColors.orPastel),
-            onPressed: () => context.push('/app/connect/chat/${widget.conversationId}/membres'),
-          ),
-        ],
-      ),
       body: Column(
         children: [
           // ── Bandeau confidentiel pour les privés (V3.20) ──
@@ -302,32 +312,54 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                               !isMe && (precedent?.senderId != message.senderId);
                           return GestureDetector(
                             onLongPress: () => _menuMessage(message, isMe),
-                            child: MessageBubble(
-                              message: message,
-                              isMe: isMe,
-                              showSender: showSender,
-                              monUserId: meId,
-                              onReagir: (emoji) => ref
-                                  .read(chatProvider(widget.conversationId).notifier)
-                                  .reagir(message.id, emoji),
-                              // ⭐ V1.6 — vote de sondage enfin câblé :
-                              // tap sur une option → POST /polls/{id}/vote.
-                              onVoter: (pollId, optionId) => ref
-                                  .read(chatProvider(widget.conversationId).notifier)
-                                  .voter(pollId, optionId),
+                            // ⭐ V2.29.17 — en mode sélection, un tap COCHE/
+                            // décoche la bulle (comme Telegram) au lieu de
+                            // laisser la bulle gérer ses interactions.
+                            onTap: _modeSelection
+                                ? () {
+                                    setState(() {
+                                      final s = Set<String>.from(_selection);
+                                      if (!s.remove(message.id)) s.add(message.id);
+                                      _selection = s;
+                                    });
+                                  }
+                                : null,
+                            child: Container(
+                              // ⭐ V2.29.17 — liseré doré sur les bulles cochées.
+                              decoration: _selection.contains(message.id)
+                                  ? BoxDecoration(
+                                      border: Border.all(color: AppColors.or, width: 1.5),
+                                      borderRadius: BorderRadius.circular(14),
+                                    )
+                                  : null,
+                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                              child: MessageBubble(
+                                message: message,
+                                isMe: isMe,
+                                showSender: showSender,
+                                monUserId: meId,
+                                onReagir: (emoji) => ref
+                                    .read(chatProvider(widget.conversationId).notifier)
+                                    .reagir(message.id, emoji),
+                                // ⭐ V1.6 — vote de sondage enfin câblé :
+                                // tap sur une option → POST /polls/{id}/vote.
+                                onVoter: (pollId, optionId) => ref
+                                    .read(chatProvider(widget.conversationId).notifier)
+                                    .voter(pollId, optionId),
+                              ),
                             ),
                           );
                         },
                       ),
           ),
           // ⭐ V3.21 — Panneau « épinglés » (raccourci).
-          if (epingles.isNotEmpty)
+          if (epingles.isNotEmpty && !_modeSelection)
             _barreEpingles(epingles, meId),
           // ⭐ V3.21 — Bandeau de RÉPONSE (rappel du message auquel on
           // répond — même UX que le web).
-          if (_reponseA != null) _barreReponse(),
-          // ── Barre de saisie ──
-          _barreSaisie(chat),
+          if (_reponseA != null && !_modeSelection) _barreReponse(),
+          // ── Barre de saisie (masquée pendant la sélection multiple) ──
+          if (!_modeSelection) _barreSaisie(chat),
         ],
       ),
     );
@@ -578,6 +610,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               Navigator.pop(context);
               _dialogSupprimer(message, isMe);
             }),
+            // ⭐ V2.29.17 — SÉLECTION MULTIPLE : entre en mode cochage des
+            // bulles (AppBar « N sélectionnés » + corbeille), puis suppression
+            // en lot « pour moi » ou « pour tous » (tous types de messages :
+            // texte, audio, image, vidéo, document…).
+            _ligneMenu(Icons.checklist, 'Sélectionner les messages', () {
+              Navigator.pop(context);
+              setState(() => _selection = <String>{message.id});
+            }),
             if (convs.isNotEmpty)
               _ligneMenu(Icons.shortcut, 'Transférer', () {
                 Navigator.pop(context);
@@ -599,6 +639,125 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       ),
       dense: true,
       onTap: onTap,
+    );
+  }
+
+  // ═══════════════════════════════════════════════════════════════════
+  // ⭐ V2.29.17 — SÉLECTION MULTIPLE + SUPPRESSION EN LOT
+  // (miroir web V4.66 : « pour moi » sur n'importe quel message,
+  //  « pour tous » réservé à l'auteur / aux modérateurs)
+  // ═══════════════════════════════════════════════════════════════════
+
+  /// AppBar du mode sélection : croix (quitter), compteur de bulles
+  /// cochées, corbeille (ouvre le dialog « pour moi / pour tous »).
+  PreferredSizeWidget _appBarSelection(String meId) {
+    final tousLesMiens = _selectionToutMiens(meId);
+    return AppBar(
+      backgroundColor: AppColors.pourpre,
+      titleSpacing: 0,
+      leading: IconButton(
+        tooltip: 'Quitter la sélection',
+        icon: const Icon(Icons.close, color: AppColors.texte),
+        onPressed: () => setState(() => _selection = <String>{}),
+      ),
+      title: Text(
+        '${_selection.length} sélectionné${_selection.length > 1 ? 's' : ''}',
+        style: const TextStyle(
+          color: AppColors.texte,
+          fontSize: 16,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      actions: [
+        IconButton(
+          tooltip: 'Supprimer la sélection',
+          icon: Icon(
+            Icons.delete_outline,
+            color: _selection.isEmpty ? null : (tousLesMiens ? AppColors.danger : AppColors.orPastel),
+          ),
+          onPressed: _selection.isEmpty ? null : () => _dialogSupprimerMultiple(meId),
+        ),
+      ],
+    );
+  }
+
+  /// Toutes les bulles cochées sont-elles de MOI ? (« Pour tous » n'est
+  /// proposé que dans ce cas — même règle que WhatsApp.)
+  bool _selectionToutMiens(String meId) {
+    final chat = ref.read(chatProvider(widget.conversationId));
+    final cochees = chat.messages.where((m) => _selection.contains(m.id)).toList();
+    // Les bulles « en attente » (outbox) sont toujours de moi.
+    return cochees.isNotEmpty &&
+        cochees.every((m) => m.senderId == meId || m.enAttenteLocal);
+  }
+
+  /// Dialog de suppression EN LOT : « Pour moi » toujours proposé (n'importe
+  /// quel message cochable), « Pour tous » seulement si TOUTES les bulles
+  /// cochées sont de l'utilisateur — le serveur filtrerait de toute façon.
+  void _dialogSupprimerMultiple(String meId) {
+    final tousLesMiens = _selectionToutMiens(meId);
+    final n = _selection.length;
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppColors.pourpre,
+        title: Text(
+          'Supprimer $n message${n > 1 ? 's' : ''} ?',
+          style: const TextStyle(color: AppColors.texte, fontSize: 17),
+        ),
+        content: Text(
+          tousLesMiens
+              ? '« Pour moi » les retire uniquement de votre fil ; '
+                  '« Pour tous » les efface pour toute la conversation '
+                  '(réservé à l\'auteur et aux modérateurs).'
+              : '« Pour moi » les retire uniquement de votre fil, sur tous '
+                  'vos appareils. Certains messages cochés ne sont pas de '
+                  'vous : « pour tous » ne les concerne pas.',
+          style: const TextStyle(color: AppColors.texteSecondaire, fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Annuler'),
+          ),
+          TextButton(
+            onPressed: () async {
+              Navigator.pop(dialogContext);
+              final ids = _selection.toList();
+              if (!mounted) return;
+              setState(() => _selection = <String>{});
+              await ref
+                  .read(chatProvider(widget.conversationId).notifier)
+                  .supprimerPlusieurs(ids, pourToutLeMonde: false);
+            },
+            child: const Text('Pour moi'),
+          ),
+          if (tousLesMiens)
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: AppColors.danger),
+              onPressed: () async {
+                Navigator.pop(dialogContext);
+                final ids = _selection.toList();
+                if (!mounted) return;
+                setState(() => _selection = <String>{});
+                final supprimes = await ref
+                    .read(chatProvider(widget.conversationId).notifier)
+                    .supprimerPlusieurs(ids, pourToutLeMonde: true);
+                if (mounted && supprimes.length < ids.length) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        '${supprimes.length} supprimé(s) pour tous — '
+                        '${ids.length - supprimes.length} réservé(s) à leur auteur',
+                      ),
+                    ),
+                  );
+                }
+              },
+              child: const Text('Pour tous'),
+            ),
+        ],
+      ),
     );
   }
 

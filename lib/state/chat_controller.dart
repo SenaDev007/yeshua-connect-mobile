@@ -300,20 +300,50 @@ class ChatController extends StateNotifier<ChatState> {
     }
   }
 
-  /// Supprime un message (pour tous si auteur/modérateur, sinon pour moi).
+  /// Supprime un message — ⭐ V2.29.17 sémantique WhatsApp/Telegram servie
+  /// par l'API web V4.66 :
+  ///  · « pour moi » (pourToutLeMonde: false) → le message est caché pour
+  ///    CET utilisateur uniquement (persisté côté serveur, table
+  ///    MessageDeletion) : le polling ne ramène plus la bulle et les
+  ///    autres appareils du même compte se resynchronisent — sans toucher
+  ///    au message pour les autres membres. Marche sur N'IMPORTE QUEL
+  ///    message (avant, l'API refusait en 403 les messages des autres).
+  ///  · « pour tous » (true) → effacé pour toute la conversation
+  ///    (réservé à l'auteur et aux modérateurs).
   Future<void> supprimer(String messageId, {required bool pourToutLeMonde}) async {
     try {
       await _repo.supprimer(messageId, pourToutLeMonde: pourToutLeMonde);
-      if (pourToutLeMonde) {
-        // « Pour tous » : la bulle disparaît immédiatement.
-        state = state.copyWith(
-          messages: state.messages.where((m) => m.id != messageId).toList(),
-        );
-      } else {
-        await _majMessage(messageId);
-      }
+      // Dans les DEUX cas la bulle disparaît immédiatement du fil local.
+      state = state.copyWith(
+        messages: state.messages.where((m) => m.id != messageId).toList(),
+      );
     } catch (e) {
       state = state.copyWith(error: e.toString());
+    }
+  }
+
+  /// ⭐ V2.29.17 — SUPPRESSION MULTIPLE (façon Telegram/WhatsApp) : les
+  /// bulles cochées (texte, audio, image, document… tous types) sont
+  /// supprimées en une action. En « pour tous », le serveur ignore les
+  /// messages qui ne sont pas de l'utilisateur : [retour] liste les ids
+  /// réellement supprimés pour afficher un compte rendu exact.
+  Future<List<String>> supprimerPlusieurs(
+    List<String> ids, {
+    required bool pourToutLeMonde,
+  }) async {
+    try {
+      final supprimes = await _repo.supprimerPlusieurs(
+        ids,
+        pourToutLeMonde: pourToutLeMonde,
+      );
+      final ensemble = supprimes.toSet();
+      state = state.copyWith(
+        messages: state.messages.where((m) => !ensemble.contains(m.id)).toList(),
+      );
+      return supprimes;
+    } catch (e) {
+      state = state.copyWith(error: e.toString());
+      return const <String>[];
     }
   }
 

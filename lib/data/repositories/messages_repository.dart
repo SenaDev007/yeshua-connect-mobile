@@ -120,14 +120,41 @@ class MessagesRepository {
     );
   }
 
-  /// Supprime un message — [pourToutLeMonde] : true = pour tous (auteur ou
-  /// modérateur, le message disparaît pour tout le monde) ; false = pour moi
-  /// uniquement (caché localement, comme le web V2.8).
+  /// Supprime un message — ⭐ V2.29.17 sémantique WhatsApp/Telegram (API web
+  /// V4.66) : [pourToutLeMonde] true = pour tous (auteur ou modérateur, le
+  /// message disparaît pour tout le monde) ; false = pour moi UNIQUEMENT
+  /// (caché pour cet utilisateur, persisté côté serveur — suivi sur tous
+  /// les appareils, les autres membres continuent de voir le message).
   Future<void> supprimer(String messageId, {bool pourToutLeMonde = false}) async {
     await _api.deleteJson(
       '/api/yeshua-connect/messages/$messageId/delete',
       queryParameters: {'forEveryone': pourToutLeMonde ? 'true' : 'false'},
     );
+  }
+
+  /// ⭐ V2.29.17 — SUPPRESSION MULTIPLE façon Telegram/WhatsApp : supprime
+  /// plusieurs messages en UNE action (texte, audio, image, vidéo,
+  /// document… tous les types) via POST /messages/delete-bulk.
+  /// [pourToutLeMonde] : true = « pour tous » — seuls MES messages (ou
+  /// modération) sont acceptés, le serveur ignore les autres et les
+  /// renvoie dans `deniedIds` ; false = « pour moi » — n'importe quel
+  /// message, caché uniquement pour cet utilisateur sur tous ses appareils.
+  /// Retourne les ids réellement supprimés.
+  Future<List<String>> supprimerPlusieurs(
+    List<String> ids, {
+    bool pourToutLeMonde = false,
+  }) async {
+    final data = await _api.postJson(
+      '/api/yeshua-connect/messages/delete-bulk',
+      body: {'ids': ids, 'forEveryone': pourToutLeMonde},
+    );
+    if (data is Map) {
+      final supprimes = data['deletedIds'];
+      if (supprimes is List) {
+        return supprimes.whereType<String>().toList();
+      }
+    }
+    return ids;
   }
 
   /// Transfère un message vers une autre conversation.
