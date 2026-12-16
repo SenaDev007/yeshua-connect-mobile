@@ -119,6 +119,7 @@ class VoiceChannelController extends Notifier<VoiceChannelState> {
   RtcEngine? _agora;
   bool _detruit = false;
   bool _basculeEnVol = false;
+  bool _cameraAutorisee = false; // ⭐ V2.29.18 — permission caméra du dernier join
   Timer? _gardeFou;
   Timer? _pollDirects;
   final Set<String> _parleurs = {};
@@ -177,6 +178,10 @@ class VoiceChannelController extends Notifier<VoiceChannelState> {
 
   /// Rejoint le canal vocal : mode (admin) → arbitrage serveur → connexion
   /// native → boucle de repli (failover-voice) en cas d'échec.
+  /// ⭐ V2.29.18 — MICRO OBLIGATOIRE, caméra OPTIONNELLE : le micro refusé
+  /// donne un message clair (la connexion native sans micro pouvait
+  /// fermer l'application sur certains appareils Android) ; la caméra
+  /// refusée ne bloque PAS le canal (on continue en audio).
   Future<void> rejoindre({required String conversationId, required String nomCanal}) async {
     if (state.connecte && state.conversationId == conversationId) return;
     _detruit = false;
@@ -186,7 +191,19 @@ class VoiceChannelController extends Notifier<VoiceChannelState> {
       chargement: true,
       clearErreur: true,
     );
-    await [Permission.microphone, Permission.camera].request();
+    final perms = await [Permission.microphone, Permission.camera].request();
+    final microAutorise = perms[Permission.microphone]?.isGranted == true;
+    final cameraAutorisee = perms[Permission.camera]?.isGranted == true;
+    _cameraAutorisee = cameraAutorisee;
+    if (!microAutorise) {
+      state = state.copyWith(
+        chargement: false,
+        connecte: false,
+        erreur:
+            'Le micro n\'est pas autorisé — accordez-le aux réglages du téléphone pour rejoindre le canal vocal.',
+      );
+      return;
+    }
 
     try {
       // 1. Mode du canal (décision ADMIN — la caméra ne s'allume QUE
@@ -268,7 +285,15 @@ class VoiceChannelController extends Notifier<VoiceChannelState> {
       final chemin =
           '${dir.path}/direct-${DateTime.now().millisecondsSinceEpoch}.m4a';
       await _enregistreur.start(
-        const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 128000),
+        // ⭐ V2.29.18 — source MIC explicite (par défaut, la config pourrait
+        // choisir voiceCommunication, capté différemment selon les appareils
+        // quand LiveKit tient déjà le micro) + AdaptiveRecord : le fichier
+        // 0 octet venait d'une capture démarrée sans source fiable.
+        const RecordConfig(
+          encoder: AudioEncoder.aacLc,
+          bitRate: 128000,
+          androidConfig: AndroidRecordConfig(audioSource: AndroidAudioSource.mic),
+        ),
         path: chemin,
       );
       _cheminEnregistrement = chemin;
@@ -288,7 +313,7 @@ class VoiceChannelController extends Notifier<VoiceChannelState> {
   /// l'URL publique de lecture — null si rien n'était enregistré ou si
   /// l'envoi a échoué (le direct s'arrête quand même ; le m4a reste sur
   /// l'appareil pour ne rien perdre).
-  Future<String?> _arreterEtUploaderEnregistrement() async {
+  Future<String?> _arreterEtUploaderEnregistrement({String? conversationId}) async {
     if (!_enregistrementEnCours) return null;
     _enregistrementEnCours = false;
     String? chemin;
@@ -303,7 +328,16 @@ class VoiceChannelController extends Notifier<VoiceChannelState> {
     if (chemin == null) return null;
     final fichier = File(chemin);
     try {
-      if (!await fichier.exists() || await fichier.length() == 0) return null;
+      if (!await fichier.exists()) return null;
+      // ⭐ V2.29.18 — fichier VIDE : on l'explique au lieu de disparaître
+      // en silence (cas observé : micro mobilisé par la diffusion RTC).
+      if (await fichier.length() == 0) {
+        state = state.copyWith(
+          erreur:
+              'L\'enregistrement est vide (le micro était mobilisé par la diffusion) — le récapitulatif partira sans fichier. Réessayez sans mode vidéo.',
+        );
+        return null;
+      }
     } catch (_) {
       return null;
     }
@@ -334,12 +368,25 @@ class VoiceChannelController extends Notifier<VoiceChannelState> {
   /// puis rejoint automatiquement le canal pour diffuser (comme le web).
   /// ⭐ V2.18.6 : si [enregistrer], la capture du micro démarre sur CET
   /// appareil — le fichier partira vers le stockage GITHUB à l'arrêt.
-  /// Retourne l'éventuel échec d'enregistrement pour affichage — le direct
-  /// démarre quand même.
-  Future<String?> lancerDirect({required bool enregistrer}) async {
-    final convId = state.conversationId;
-    final nom = state.nomCanal;
-    if (convId == null) return null;
+  /// ⭐ V2.29.18 — FIX « Enregistrer ne lance rien » : [conversationId] est
+  /// passé par l'écran (avant, l'état ne le connaissait qu'après
+  /// `rejoindre` — hors connexion il était null → no-op silencieux et
+  /// faux message « Direct lancé », la push FCM aux membres ne partait
+  /// jamais depuis le mobile). Le canal est mémorisé DÈS LE LANCEMENT :
+  /// même si la connexion échoue ensuite, l'arrêt + l'upload + la
+  /// publication restent possibles.
+  Future<String?> lancerDirect({
+    required bool enregistrer,
+    required String conversationId,
+    String? nomCanal,
+  }) async {
+    final convId = conversationId;
+    final nom = nomCanal ?? state.nomCanal;
+    state = state.copyWith(
+      conversationId: convId,
+      nomCanal: nom,
+      clearErreur: true,
+    );
     try {
       final res = await _repo.lancerDirect(convId, enregistrer: enregistrer);
       // On rejoint le canal pour diffuser (comme le web : auto-join).
@@ -361,14 +408,16 @@ class VoiceChannelController extends Notifier<VoiceChannelState> {
   /// appareil, le m4a est envoyé vers le stockage GitHub puis le formulaire
   /// de publication EN BLOC s'ouvre avec [DirectStopResult.recordingUrl]
   /// (URL GitHub — lue ensuite depuis GitHub, web comme mobile).
-  Future<DirectStopResult?> arreterDirect() async {
-    final convId = state.conversationId;
+  /// ⭐ V2.29.18 — [conversationId] peut être passé par l'écran (l'état ne
+  /// le connaît pas toujours si la connexion initiale avait échoué).
+  Future<DirectStopResult?> arreterDirect({String? conversationId}) async {
+    final convId = conversationId ?? state.conversationId;
     if (convId == null) return null;
     try {
       // ① Le serveur arrête le direct pour tout le monde (immédiat).
       final res = await _repo.arreterDirect(convId);
       // ② La capture locale s'arrête et le fichier part vers GitHub.
-      final url = await _arreterEtUploaderEnregistrement();
+      final url = await _arreterEtUploaderEnregistrement(conversationId: convId);
       if (url != null) {
         return DirectStopResult(recordingUrl: url, recordingAudioOnly: true);
       }
@@ -390,8 +439,9 @@ class VoiceChannelController extends Notifier<VoiceChannelState> {
     required List<Map<String, String>> versets,
     String? recordingUrl,
     bool recordingAudioOnly = false,
+    String? conversationId,
   }) async {
-    final convId = state.conversationId;
+    final convId = conversationId ?? state.conversationId;
     if (convId == null) return false;
     try {
       await _repo.publierDirect(
@@ -527,9 +577,24 @@ class VoiceChannelController extends Notifier<VoiceChannelState> {
     _gardeFou = Timer(const Duration(seconds: 12), () {});
     try {
       await room.connect(bundle.livekitUrl!, bundle.livekitToken!);
-      await room.localParticipant?.setMicrophoneEnabled(true);
-      // Caméra UNIQUEMENT si l'admin a activé le mode vidéo du canal.
-      await room.localParticipant?.setCameraEnabled(state.videoMode);
+      // ⭐ V2.29.18 — publication micro et caméra ISOLÉES : un échec de
+      // capture natif (micro occupé, caméra refusée…) ne fait plus tomber
+      // toute la connexion — le canal reste rejoignable.
+      try {
+        await room.localParticipant?.setMicrophoneEnabled(true);
+      } catch (e) {
+        state = state.copyWith(
+          erreur:
+              'Canal rejoint — le micro n\'a pas pu être activé (${e.toString()}). Vérifiez qu\'aucune autre application ne l\'utilise.',
+        );
+      }
+      // Caméra UNIQUEMENT si l'admin a activé le mode vidéo du canal
+      // (et si la permission caméra a été accordée — sinon on reste en audio).
+      if (state.videoMode && _cameraAutorisee) {
+        try {
+          await room.localParticipant?.setCameraEnabled(true);
+        } catch (_) {/* caméra indisponible — on reste en audio */}
+      }
     } catch (e) {
       await _couperInterne();
       throw MediaApiException('LiveKit : $e');
@@ -687,11 +752,20 @@ class VoiceChannelController extends Notifier<VoiceChannelState> {
     _gardeFou?.cancel();
     _gardeFou = null;
     final room = _room;
+    // ⭐ V2.29.18 — la room est neutralisée AVANT la coupure : les events
+    // qui fusent pendant le disconnect ne retouchent plus l'état.
+    _room = null;
     if (room != null) {
       try {
         await room.disconnect();
       } catch (_) {}
-      _room = null;
+      // ⭐ V2.29.18 — DISPOSE du Room : libère les ressources natives
+      // WebRTC. Sans lui, les rooms s'accumulaient à chaque
+      // rejoindre/quitter et pouvaient fermer l'application au join
+      // suivant (crash natif Android).
+      try {
+        await room.dispose();
+      } catch (_) {}
     }
     final agora = _agora;
     if (agora != null) {
@@ -710,14 +784,19 @@ class VoiceChannelController extends Notifier<VoiceChannelState> {
     _detruit = true;
     _pollDirects?.cancel();
     _pollDirects = null;
+    final room = _room;
+    _room = null;
     try {
-      _room?.disconnect();
+      room?.disconnect();
+      // ⭐ V2.29.18 — dispose au teardown aussi (le natif doit être libéré).
+      room?.dispose();
       _agora?.leaveChannel();
       _agora?.release();
     } catch (_) {}
     _gardeFou?.cancel();
-    _room = null;
     _agora = null;
+    _enregistrementEnCours = false;
+    _cheminEnregistrement = null;
   }
 
   MediaProviderNom _nomDepuis(String? nom) {

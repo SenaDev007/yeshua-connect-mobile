@@ -1,16 +1,16 @@
 /// Configuration centrale de l'app Christ Libère.
 ///
-/// ⭐ MÊME BACKEND QUE LE WEB — le dépôt GitHub du mobile est séparé
-/// (`yeshua-connect-mobile`) mais l'application consomme le backend
-/// RAILWAY de la plateforme (`api.mouvementchristlibere.com`, V3.72),
-/// exactement comme le web quand `NEXT_PUBLIC_USE_BACKEND=true`. Les
-/// routes encore absentes de ce backend (NextAuth, sync du contenu)
-/// sont servies par l'hôte de secours Vercel — cf. `apiBaseUrl` /
-/// `apiFallbackUrls` plus bas. Le tout sans stockage local propre :
-/// PostgreSQL du backend, rien d'autre.
+/// ⭐ V2.29.18 — INVERSION DES HÔTES : le déploiement VERCEL du site est
+/// désormais l'hôte PRIMAIRE (source de vérité du web — mêmes routes, mêmes
+/// sémantiques, à chaque déploiement). Le backend Express Railway
+/// (`api.mouvementchristlibere.com`) passe en SECOURS : il sert un build
+/// ANCIEN qui ignore les routes récentes (direct de canal, delete-bulk,
+/// filtrage MessageDeletion des messages supprimés-pour-moi…) — le mobile
+/// y recevait des comportements périmés sans bascule possible. Quand ce
+/// backend sera resynchronisé avec le code actuel, il redeviendra un
+/// relais de repli utile — sans changer une ligne ici.
 ///
-/// Les URLs sont surchargeables SANS toucher au code pour brancher un
-/// backend local de développement :
+/// Les URLs sont surchargeables SANS toucher au code :
 ///
 /// ```sh
 /// flutter run --dart-define=API_BASE_URL=http://10.0.2.2:3000
@@ -21,31 +21,20 @@ library;
 class AppConfig {
   AppConfig._();
 
-  /// ⭐ V2.29.1 — BACKEND PARTAGÉ : l'URL PRIMAIRE est le backend Railway
-  /// officiel de la plateforme (V3.72 « mouvement-christ-libere-backend »),
-  /// le MÊME que celui du web (`NEXT_PUBLIC_API_URL` sur Vercel) :
-  /// https://api.mouvementchristlibere.com
-  ///
-  /// Il sert en direct (vérifié au curl le 08/12/2026) : live
-  /// (`/api/live/active`, `/api/live/next`), messagerie
-  /// (`/api/yeshua-connect/conversations[/:id/messages]`), santé et relais
-  /// email. Les routes qu'il ne sert PAS ENCORE (callback NextAuth
-  /// `/api/auth/callback`, sync du contenu `/api/app/*`, `/api/lives`…)
-  /// basculent automatiquement sur l'hôte de secours — et quand le backend
-  /// les ajoutera, le mobile les utilisera SANS changer une ligne.
+  /// ⭐ V2.29.18 — HÔTE PRIMAIRE : le déploiement Vercel (API Next.js du
+  /// site web). Il porte TOUT le code actuel : messagerie (suppression
+  /// pour moi / pour tous, sélection multiple), direct de canal
+  /// (`/api/yeshua-connect/direct*`), live, sync du contenu — et le cookie
+  /// de session NextAuth est lié à ce domaine (comme le web).
   static const String apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'https://api.mouvementchristlibere.com',
+    defaultValue: 'https://mouvement-christ-libere.vercel.app',
   );
 
-  /// ⭐ V2.29.1 — HÔTE DE SECOURS par défaut : le déploiement Vercel (API
-  /// Next.js du site). Il sert les routes absentes du backend Railway
-  /// (authentification NextAuth, sync du contenu public, listes de lives) ;
-  /// l'authentification y est TOUJOURS envoyée — le cookie de session
-  /// NextAuth est lié au domaine Vercel, le backend Railway n'a ni ce
-  /// cookie ni le callback de connexion. Si un jour Vercel suspend, les
-  /// routes servies par Railway continuent et le reste passe en mode
-  /// hors-ligne (cache SQLite + session mémorisée).
+  /// ⭐ V2.29.18 — HÔTES DE SECOURS : le backend Express Railway
+  /// (`api.mouvementchristlibere.com`) en premier repli si Vercel est
+  /// injoignable ou suspendu (les routes qu'il connaît — anciennes —
+  /// continuent), puis tout autre miroir déclaré.
   ///
   /// Surchargable SANS toucher au code (plusieurs URLs séparées par des
   /// virgules ; sans slash final) :
@@ -53,7 +42,8 @@ class AppConfig {
   ///     --dart-define=API_FALLBACK_URLS=https://autre-copie.exemple.org
   static const String apiFallbackUrlsBruts = String.fromEnvironment(
     'API_FALLBACK_URLS',
-    defaultValue: 'https://mouvement-christ-libere.vercel.app',
+    defaultValue:
+        'https://api.mouvementchristlibere.com',
   );
 
   /// Liste des hôtes de secours (URLs séparées par des virgules).

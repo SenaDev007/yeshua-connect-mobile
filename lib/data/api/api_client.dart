@@ -61,13 +61,14 @@ class ApiClient {
   Dio? _dio;
   PersistCookieJar? _cookieJar;
 
-  // ⭐ V2.29.1 — BACKEND PARTAGÉ : pool [Railway (primaire), Vercel
-  // (secours)] — cf. AppConfig. Chaque CHEMIN mémorise l'hôte qui l'a
-  // servi en dernier (_hoteParChemin) : les routes servies par Railway
-  // y restent (indépendance de Vercel), celles que Railway n'a pas encore
-  // (404) basculent et restent sur Vercel. Les routes /api/auth/* sont
-  // ÉPINGLÉES sur l'hôte Vercel : le cookie de session NextAuth est lié
-  // à son domaine — Railway n'a ni ce cookie ni le callback de connexion.
+  // ⭐ V2.29.18 — pool [Vercel (primaire), Railway (secours)] — cf.
+  // AppConfig. Le déploiement Vercel porte TOUT le code actuel (source de
+  // vérité du web) ; le backend Express Railway sert un build ancien et
+  // ne prend que le REPLI. Chaque CHEMIN mémorise l'hôte qui l'a servi en
+  // dernier (_hoteParChemin) ; un échec « serveur injoignable » ou un 404
+  // fait essayer l'hôte suivant. Les routes /api/auth/* restent ÉPINGLÉES
+  // sur l'hôte Vercel : le cookie de session NextAuth est lié à son
+  // domaine — Railway n'a ni ce cookie ni le callback de connexion.
   List<String> _urls = const [];
   int _indexHoteAuthent = 0;
   final Map<String, int> _hoteParChemin = <String, int>{};
@@ -316,9 +317,9 @@ class ApiClient {
   /// ⭐ V2.29.1 — EXÉCUTEUR UNIFORME + ROUTAGE PAR CHEMIN.
   ///
   /// Chaque requête part de l'hôte MÉMORISÉ POUR CE CHEMIN (défaut :
-  /// primaire = Railway) ; l'URL absolue passée à dio neutralise le
-  /// baseUrl — même jar de cookies, mêmes intercepteurs. Un échec
-  /// « serveur injoignable » ([ApiException.reseauKO]) ou un 404 « route
+  /// primaire = Vercel depuis la V2.29.18 — cf. AppConfig) ; l'URL
+  /// absolue passée à dio neutralise le baseUrl — même jar de cookies,
+  /// mêmes intercepteurs. Un échec « serveur injoignable » ([ApiException.reseauKO]) ou un 404 « route
   /// absente » fait essayer l'hôte suivant :
   ///   · reseauKO sans réponse (connexion/timeout) → toujours routable ;
   ///   · 402/404/page HTML/5xx → routable pour les lectures (GET/DELETE) ;
@@ -327,10 +328,10 @@ class ApiClient {
   ///     traitée (pas de double envoi), mais une ROUTE ABSENTE n'a jamais
   ///     pu la traiter (ex. callback NextAuth sur Railway).
   /// Le succès mémorise l'hôte gagnant pour CE chemin : les routes servies
-  /// par Railway y restent (indépendance de Vercel), les routes que
-  /// Railway n'a pas encore restent sur le secours Vercel. Les hôtes
-  /// épuisés → la DERNIÈRE [ApiException] reseauKO (les appelants
-  /// basculent alors sur leur repli hors-ligne CacheLocal/SQLite).
+  /// par Railway (anciennes, toujours vivantes) y restent, les autres
+  /// restent sur Vercel. Les hôtes épuisés → la DERNIÈRE [ApiException]
+  /// reseauKO (les appelants basculent alors sur leur repli hors-ligne
+  /// CacheLocal/SQLite).
   Future<dynamic> _executerJson(
     String path,
     Future<Response<dynamic>> Function(String urlAbsolu) appel, {

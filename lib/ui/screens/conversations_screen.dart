@@ -208,6 +208,15 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
           ref
               .read(conversationsProvider.notifier)
               .marquerLu(conv.id);
+          // ⭐ V2.29.18 — PARITÉ WEB : ouvrir un CANAL VOCAL affiche
+          // DIRECTEMENT l'écran du canal vocal (enregistrements passés +
+          // bandeau direct + lancement), comme le web où la sélection d'une
+          // conversation VOICE remplace la zone messages par le panneau
+          // vocal. Avant : passage obligé par le chat → carte → écran vocal.
+          if (conv.type == 'VOICE') {
+            context.go('/app/connect/chat/${conv.id}/canal-vocal');
+            return;
+          }
           context.go('/app/connect/chat/${conv.id}');
         },
       );

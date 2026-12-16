@@ -18,11 +18,15 @@
 ///   • bandeau vert « Direct en cours » pour tous les membres.
 library;
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:video_player/video_player.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../data/models/message_model.dart';
 import '../../data/repositories/calls_repository.dart' show DirectStopResult;
+import '../../data/repositories/messages_repository.dart';
 import '../../state/auth_controller.dart';
 import '../../state/call_media_controller.dart'
     show MediaParticipant, MediaProviderNomX;
@@ -42,6 +46,17 @@ class VoiceChannelScreen extends ConsumerStatefulWidget {
 }
 
 class _VoiceChannelScreenState extends ConsumerState<VoiceChannelScreen> {
+  // ⭐ V2.29.18 — ENREGISTREMENTS PASSÉS (parité web, demande du pasteur :
+  // « après le direct, on doit voir les enregistrements passés, et après
+  // ça le bouton Lancer un direct ») : les directs ENREGISTRÉS puis
+  // publiés sont des messages du canal (AUDIO/VIDEO, fichier stocké dans
+  // storage/*/directs du dépôt GitHub) — on les liste ici, audio et
+  // vidéo lisibles directement dans l'écran.
+  final MessagesRepository _repoMessages = MessagesRepository();
+  List<MessageModel> _enregistrements = const [];
+  bool _chargeEnreg = false;
+  bool _montreEnregistrementsCompacte = false;
+
   @override
   void initState() {
     super.initState();
@@ -50,6 +65,7 @@ class _VoiceChannelScreenState extends ConsumerState<VoiceChannelScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         ref.read(voiceChannelProvider.notifier).surveillerDirects(widget.conversationId);
+        _chargerEnregistrements();
       }
     });
   }
@@ -60,9 +76,38 @@ class _VoiceChannelScreenState extends ConsumerState<VoiceChannelScreen> {
     super.dispose();
   }
 
+  bool _estEnregistrementDirect(MessageModel m) {
+    final url = m.attachmentUrl;
+    if (url == null || url.isEmpty) return false;
+    final t = m.type.toUpperCase();
+    if (t != 'AUDIO' && t != 'VOICE' && t != 'VIDEO') return false;
+    return url.contains('/directs/') || (m.attachmentName ?? '').startsWith('direct-');
+  }
+
+  Future<void> _chargerEnregistrements() async {
+    setState(() => _chargeEnreg = true);
+    try {
+      final msgs = await _repoMessages.messages(widget.conversationId, limit: 50);
+      final filtres = msgs.where(_estEnregistrementDirect).toList();
+      if (mounted) setState(() => _enregistrements = filtres);
+    } catch (_) {
+      if (mounted) setState(() => _enregistrements = const []);
+    } finally {
+      if (mounted) setState(() => _chargeEnreg = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final etat = ref.watch(voiceChannelProvider);
+    // ⭐ V2.29.18 — dès que le direct s'arrête (ici OU depuis un autre
+    // appareil : le polling 10 s le voit), la liste des enregistrements
+    // se recharge pour afficher tout de suite ce qui vient d'être publié.
+    ref.listen<VoiceChannelState>(voiceChannelProvider, (prev, next) {
+      if (prev?.directActif != null && next.directActif == null) {
+        _chargerEnregistrements();
+      }
+    });
     final conv = ref.watch(conversationsProvider).conversations
         .where((c) => c.id == widget.conversationId)
         .firstOrNull;
@@ -151,12 +196,18 @@ class _VoiceChannelScreenState extends ConsumerState<VoiceChannelScreen> {
       return const Center(child: CircularProgressIndicator(color: AppColors.or));
     }
     final direct = etat.directActif;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
+    // ⭐ V2.29.18 — MÊME WORKFLOW QUE LE WEB : les enregistrements passés
+    // s'affichent AVANT le bouton de lancement / rejoindre (demande du
+    // pasteur : « on doit voir les enregistrements passés et après ça le
+    // bouton Lancer un direct »).
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(28, 16, 28, 32),
+      children: [
+        _sectionEnregistrements(compacte: false),
+        const SizedBox(height: 18),
+        Center(
+          child: Column(
+            children: [
             Container(
               width: 84,
               height: 84,
@@ -249,12 +300,13 @@ class _VoiceChannelScreenState extends ConsumerState<VoiceChannelScreen> {
                       textAlign: TextAlign.center,
                       style: TextStyle(color: AppColors.texteSecondaire, fontSize: 11.5, height: 1.4),
                     ),
-                  ],
+                    ],
                 ),
               ),
-          ],
+            ],
+          ),
         ),
-      ),
+      ],
     );
   }
 
@@ -292,7 +344,15 @@ class _VoiceChannelScreenState extends ConsumerState<VoiceChannelScreen> {
       ),
     );
     if (enregistrer == null || !context.mounted) return;
-    final erreur = await ref.read(voiceChannelProvider.notifier).lancerDirect(enregistrer: enregistrer);
+    // ⭐ V2.29.18 — FIX « Enregistrer ne lance pas le direct » : le canal
+    // est passé EXPLICITEMENT (widget.conversationId) — avant, l'état du
+    // contrôleur ne le connaissait qu'après rejoindre() → no-op silencieux.
+    final nomCanal = ref.read(voiceChannelProvider).nomCanal ?? 'Canal vocal';
+    final erreur = await ref.read(voiceChannelProvider.notifier).lancerDirect(
+          enregistrer: enregistrer,
+          conversationId: widget.conversationId,
+          nomCanal: nomCanal,
+        );
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(erreur ?? 'Direct lancé — vous diffusez dans le canal'),
@@ -361,6 +421,10 @@ class _VoiceChannelScreenState extends ConsumerState<VoiceChannelScreen> {
               ],
             ),
           ),
+        // ⭐ V2.29.18 — enregistrements passés aussi visibles CONNECTÉ
+        // (repliables) : après l'arrêt du direct, l'admin voit tout de
+        // suite ce qui a été enregistré sans quitter le canal.
+        _sectionEnregistrements(compacte: true),
         Expanded(
           child: ListView.separated(
             padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 14),
@@ -440,7 +504,9 @@ class _VoiceChannelScreenState extends ConsumerState<VoiceChannelScreen> {
   /// ENREGISTRÉ, le formulaire de publication EN BLOC s'ouvre aussitôt
   /// (titre, objet, corps, versets + fichier → un message du canal).
   Future<void> _arreterEtPublier(BuildContext context, WidgetRef ref) async {
-    final res = await ref.read(voiceChannelProvider.notifier).arreterDirect();
+    final res = await ref
+        .read(voiceChannelProvider.notifier)
+        .arreterDirect(conversationId: widget.conversationId);
     if (!context.mounted) return;
     if (res == null) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -555,12 +621,176 @@ class _VoiceChannelScreenState extends ConsumerState<VoiceChannelScreen> {
           versets: versets,
           recordingUrl: res.recordingUrl,
           recordingAudioOnly: res.recordingAudioOnly,
+          conversationId: widget.conversationId,
         );
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(ok ? 'Récapitulatif du direct publié dans le canal' : 'Publication impossible — réessayez'),
       backgroundColor: ok ? AppColors.pourpre : AppColors.danger,
     ));
+    // ⭐ V2.29.18 — l'enregistrement publié apparaît aussitôt dans la
+    // liste « Enregistrements passés ».
+    if (ok) _chargerEnregistrements();
+  }
+
+  // ═════════════════════════════════════════════════════════════════════
+  //  ⭐ V2.29.18 — ENREGISTREMENTS PASSÉS : les directs enregistrés puis
+  //  publiés (messages AUDIO/VIDEO du canal, fichier dans storage/*/directs
+  //  du dépôt GitHub). Visibles AVANT le bouton « Lancer un direct »
+  //  (hors connexion) et repliables pendant le direct (connecté).
+  // ═════════════════════════════════════════════════════════════════════
+
+  Widget _sectionEnregistrements({required bool compacte}) {
+    final liste = _enregistrements;
+    final ouvert = !compacte || _montreEnregistrementsCompacte;
+    return Container(
+      margin: EdgeInsets.symmetric(horizontal: compacte ? 14 : 0, vertical: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.nuitClair,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.or.withValues(alpha: 0.25)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: compacte
+                ? () => setState(() => _montreEnregistrementsCompacte = !_montreEnregistrementsCompacte)
+                : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: [
+                  const Icon(Icons.library_music, color: AppColors.or, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      liste.isEmpty
+                          ? 'Enregistrements passés'
+                          : 'Enregistrements passés (${liste.length})',
+                      style: const TextStyle(
+                        color: AppColors.orPastel,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  if (_chargeEnreg)
+                    const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(color: AppColors.or, strokeWidth: 2),
+                    )
+                  else
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: 'Rafraîchir',
+                      icon: const Icon(Icons.refresh, color: AppColors.texteSecondaire, size: 18),
+                      onPressed: _chargerEnregistrements,
+                    ),
+                  if (compacte)
+                    Icon(
+                      ouvert ? Icons.expand_less : Icons.expand_more,
+                      color: AppColors.texteSecondaire,
+                      size: 20,
+                    ),
+                ],
+              ),
+            ),
+          ),
+          if (ouvert) ...[
+            if (liste.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 6),
+                child: Text(
+                  'Aucun enregistrement pour l\'instant — les directs enregistrés puis publiés apparaîtront ici.',
+                  style: TextStyle(color: AppColors.texteSecondaire, fontSize: 11.5, height: 1.45),
+                ),
+              )
+            else
+              for (var i = 0; i < liste.length; i++) ...[
+                if (i > 0)
+                  Divider(height: 18, thickness: 0.6, color: AppColors.or.withValues(alpha: 0.18)),
+                _tuileEnregistrement(liste[i]),
+              ],
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _tuileEnregistrement(MessageModel m) {
+    final estVideo = m.type.toUpperCase() == 'VIDEO';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(
+              estVideo ? Icons.videocam : Icons.headphones,
+              color: AppColors.or,
+              size: 16,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                _titreEnregistrement(m),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: AppColors.texte,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            Text(
+              _dateFrancaise(m.createdAt),
+              style: const TextStyle(color: AppColors.texteSecondaire, fontSize: 10.5),
+            ),
+          ],
+        ),
+        if (m.content.trim().isNotEmpty) ...[
+          const SizedBox(height: 5),
+          Text(
+            m.content.trim(),
+            maxLines: 5,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: AppColors.texteSecondaire,
+              fontSize: 11.5,
+              height: 1.45,
+            ),
+          ),
+        ],
+        const SizedBox(height: 8),
+        if (estVideo)
+          _LecteurVideoDirect(url: m.attachmentUrl!)
+        else
+          _LecteurAudioDirect(url: m.attachmentUrl!, dureeInitiale: m.voiceDuration),
+      ],
+    );
+  }
+
+  /// Titre affiché : première ligne du contenu (souvent « 🔴 Titre du
+  /// direct » publiée en bloc), sinon le nom du fichier.
+  String _titreEnregistrement(MessageModel m) {
+    final premiere = m.content
+        .split('\n')
+        .map((l) => l.trim())
+        .where((l) => l.isNotEmpty)
+        .firstOrNull;
+    if (premiere != null && premiere.isNotEmpty) return premiere;
+    return m.attachmentName ?? 'Enregistrement du direct';
+  }
+
+  String _dateFrancaise(DateTime d) {
+    final jour = d.day.toString().padLeft(2, '0');
+    final mois = d.month.toString().padLeft(2, '0');
+    final minute = d.minute.toString().padLeft(2, '0');
+    return '$jour/$mois/${d.year} à ${d.hour}h$minute';
   }
 
   Widget _boutonControle({
@@ -673,3 +903,238 @@ Widget _tuile({
         ],
       ),
     );
+
+// ═══════════════════════════════════════════════════════════════════════
+//  ⭐ V2.29.18 — LECTEURS DES ENREGISTREMENTS PASSÉS (audio m4a GitHub +
+//  vidéo MP4 GitHub) : lecture DIRECTE dans l'écran du canal vocal —
+//  « c'est depuis ce stockage GitHub que nous allons lire les différents
+//  fichiers » (directive pasteur, appliquée web et mobile).
+// ═══════════════════════════════════════════════════════════════════════
+
+/// Lecteur audio compact (play/pause + progression) pour un enregistrement
+/// AUDIO/VOICE publié depuis un direct de canal.
+class _LecteurAudioDirect extends StatefulWidget {
+  const _LecteurAudioDirect({required this.url, this.dureeInitiale});
+
+  final String url;
+  final int? dureeInitiale;
+
+  @override
+  State<_LecteurAudioDirect> createState() => _LecteurAudioDirectState();
+}
+
+class _LecteurAudioDirectState extends State<_LecteurAudioDirect> {
+  final AudioPlayer _player = AudioPlayer();
+  Duration _position = Duration.zero;
+  Duration _duree = Duration.zero;
+  bool _enLecture = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final init = widget.dureeInitiale;
+    if (init != null && init > 0) _duree = Duration(seconds: init);
+    _player.onDurationChanged.listen((d) {
+      if (d > Duration.zero && mounted) setState(() => _duree = d);
+    });
+    _player.onPositionChanged.listen((p) {
+      if (mounted) setState(() => _position = p);
+    });
+    _player.onPlayerStateChanged.listen((s) {
+      if (mounted) {
+        setState(() => _enLecture = s == PlayerState.playing);
+      }
+    });
+    _player.onPlayerComplete.listen((_) {
+      if (mounted) {
+        setState(() {
+          _enLecture = false;
+          _position = Duration.zero;
+        });
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _player.dispose();
+    super.dispose();
+  }
+
+  Future<void> _basculer() async {
+    try {
+      if (_enLecture) {
+        await _player.pause();
+        return;
+      }
+      if (_duree > Duration.zero && _position >= _duree) {
+        await _player.seek(Duration.zero);
+      }
+      await _player.play(UrlSource(widget.url));
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Lecture impossible — vérifiez la connexion'),
+          backgroundColor: AppColors.danger,
+        ));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dureeSec = _duree.inSeconds.clamp(1, 86400);
+    final posSec = _position.inSeconds.clamp(0, dureeSec);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+      decoration: BoxDecoration(
+        color: AppColors.pourpreClair.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            onPressed: _basculer,
+            icon: Icon(
+              _enLecture ? Icons.pause_circle : Icons.play_circle,
+              color: AppColors.or,
+              size: 30,
+            ),
+          ),
+          Expanded(
+            child: SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                trackHeight: 3,
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+                overlayShape: const RoundSliderOverlayShape(overlayRadius: 10),
+              ),
+              child: Slider(
+                value: posSec.toDouble(),
+                min: 0,
+                max: dureeSec.toDouble(),
+                activeColor: AppColors.or,
+                inactiveColor: AppColors.texteEteint.withValues(alpha: 0.3),
+                onChanged: (v) async {
+                  final cible = Duration(seconds: v.round());
+                  setState(() => _position = cible);
+                  try {
+                    await _player.seek(cible);
+                  } catch (_) {}
+                },
+              ),
+            ),
+          ),
+          Text(
+            _fmtDuree(_position) + ' / ' + _fmtDuree(_duree),
+            style: const TextStyle(color: AppColors.texteSecondaire, fontSize: 10),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _fmtDuree(Duration d) {
+    final s = d.inSeconds;
+    final m = s ~/ 60;
+    final reste = (s % 60).toString().padLeft(2, '0');
+    return '$m:$reste';
+  }
+}
+
+/// Lecteur vidéo inline (MP4 du stockage GitHub) pour un enregistrement
+/// VIDEO publié depuis un direct de canal en mode vidéo.
+class _LecteurVideoDirect extends StatefulWidget {
+  const _LecteurVideoDirect({required this.url});
+
+  final String url;
+
+  @override
+  State<_LecteurVideoDirect> createState() => _LecteurVideoDirectState();
+}
+
+class _LecteurVideoDirectState extends State<_LecteurVideoDirect> {
+  late final VideoPlayerController _ctrl;
+  bool _pret = false;
+  bool _echec = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = VideoPlayerController.networkUrl(Uri.parse(widget.url));
+    _ctrl.initialize().then((_) {
+      if (mounted) setState(() => _pret = true);
+    }).catchError((_) {
+      if (mounted) setState(() => _echec = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_echec) {
+      return Container(
+        height: 96,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: AppColors.nuitClair,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: const Text(
+          'Vidéo indisponible — vérifiez la connexion',
+          style: TextStyle(color: AppColors.texteSecondaire, fontSize: 11.5),
+        ),
+      );
+    }
+    if (!_pret) {
+      return Container(
+        height: 96,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: AppColors.nuitClair,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: const CircularProgressIndicator(color: AppColors.or, strokeWidth: 2),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AspectRatio(
+          aspectRatio: _ctrl.value.aspectRatio == 0 ? 16 / 9 : _ctrl.value.aspectRatio,
+          child: VideoPlayer(_ctrl),
+        ),
+        Row(
+          children: [
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              onPressed: () => setState(() {
+                _ctrl.value.isPlaying ? _ctrl.pause() : _ctrl.play();
+              }),
+              icon: Icon(
+                _ctrl.value.isPlaying ? Icons.pause_circle : Icons.play_circle,
+                color: AppColors.or,
+                size: 28,
+              ),
+            ),
+            Expanded(
+              child: VideoProgressIndicator(
+                _ctrl,
+                allowScrubbing: true,
+                colors: const VideoProgressColors(
+                  playedColor: AppColors.or,
+                  backgroundColor: AppColors.texteEteint,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
