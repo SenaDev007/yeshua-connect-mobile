@@ -30,6 +30,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:record/record.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/app/au_premier_plan.dart';
 import '../data/repositories/calls_repository.dart';
 import 'call_media_controller.dart'
     show MediaApiException, MediaParticipant, MediaProviderNom;
@@ -151,6 +152,13 @@ class VoiceChannelController extends Notifier<VoiceChannelState> {
   void surveillerDirects(String conversationId) {
     _pollDirects?.cancel();
     Future<void> sonder() async {
+      // ⭐ V2.29.19 — PORTE D'ACTIVITÉ (audit sommeil Neon/Railway) : app en
+      // arrière-plan → tick SILENCIEUX, ZÉRO requête. C'était LE SEUL poll
+      // réseau du mobile encore non branché sur AuPremierPlan (V2.11) :
+      // l'écran canal vocal laissé à l'écran puis l'app mise en fond
+      // réveillait la base toutes les 10 s (Railway + Neon jamais endormis).
+      // Au retour au premier plan, le tick suivant (≤ 10 s) resynchronise.
+      if (!AuPremierPlan.instance.actif) return;
       try {
         final directs = await _repo.directsActifs();
         DirectCanalModel? actif;
