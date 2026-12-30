@@ -14,7 +14,9 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/whatsapp_redirection.dart';
 import '../../../data/api/api_client.dart';
+import '../../../ui/widgets/icone_whatsapp.dart';
 import '../../core/formulaires_entites.dart';
 import '../../widgets/kit_backoffice.dart';
 import '../../widgets/modal_edition_entite.dart';
@@ -115,6 +117,46 @@ class _ModuleEntiteAdminState extends State<ModuleEntiteAdmin> {
     if (modifie) _charger();
   }
 
+  // ═══════════════════════════════════════════════════════════════
+  //  ⭐ V2.29.21 — REDIRECTION WHATSAPP (parité web V4.70, demande du
+  //  pasteur) : sur les cartes « Intercession » avec un numéro de
+  //  téléphone exploitable (≥ 6 chiffres), bouton vert qui ouvre
+  //  WhatsApp AVEC LE DEMANDEUR et un message PRÉ-REMPLI (① sa demande
+  //  de prière + son nom, ② invitation à écrire directement à la
+  //  Servante Afrika / Pamela avec son lien wa.me). L'équipe redirige
+  //  ainsi un grand nombre de personnes sans rien retaper. Vérification
+  //  du numéro : côté app on contrôle qu'il est exploitable ; la
+  //  vérification WhatsApp réelle se fait dans l'application à
+  //  l'ouverture du lien. 100 % local : launchUrl au clic, AUCUN appel
+  //  réseau supplémentaire (sommeil Neon/Railway préservé).
+  // ═══════════════════════════════════════════════════════════════
+
+  /// Lien wa.me pré-rempli envoyé AU DEMANDEUR — null si le module n'est
+  /// pas intercessionrequests ou si le numéro est inexploitable.
+  Uri? _lienRedirectionWhatsApp(Map<String, dynamic> e) {
+    if (widget.config.entite != 'intercessionrequests') return null;
+    final telephone = (e['telephone'] as String?) ?? '';
+    if (telephone.trim().isEmpty) return null;
+    return lienWaMessage(
+      telephone,
+      messageRedirectionIntercession(
+        auteur: (e['auteur'] as String?) ?? '',
+        sujet: (e['sujet'] as String?) ?? '',
+        description: (e['description'] as String?) ?? '',
+      ),
+    );
+  }
+
+  Future<void> _redirigerWhatsApp(Uri lien) async {
+    final ok = await ouvrirWhatsApp(lien);
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('WhatsApp est introuvable sur cet appareil.')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final porteurCreation = widget.config.creationAdmin ||
@@ -160,6 +202,11 @@ class _ModuleEntiteAdminState extends State<ModuleEntiteAdmin> {
     final badge = widget.config.champBadge == null
         ? null
         : e[widget.config.champBadge!];
+    // ⭐ V2.29.21 — bouton « Redirection WhatsApp » sur les demandes avec
+    // un numéro WhatsApp exploitable (voir les helpers ci-dessus).
+    final lienRedirection = e is Map<String, dynamic>
+        ? _lienRedirectionWhatsApp(e)
+        : null;
     return BOCarteListe(
       onTap: () => _ouvrirEdition(e),
       child: Row(
@@ -185,6 +232,14 @@ class _ModuleEntiteAdminState extends State<ModuleEntiteAdmin> {
               ],
             ),
           ),
+          if (lienRedirection != null)
+            IconButton(
+              tooltip: 'Redirection WhatsApp — message pré-rempli envoyé au '
+                  'demandeur (sa prière + lien Servante Afrika)',
+              visualDensity: VisualDensity.compact,
+              onPressed: () => _redirigerWhatsApp(lienRedirection),
+              icon: const IconeWhatsApp(taille: 30),
+            ),
           if (badge != null)
             BOBadge('$badge',
                 fond: AppColors.pourpre.withValues(alpha: 0.10)),

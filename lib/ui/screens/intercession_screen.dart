@@ -24,9 +24,11 @@ import 'package:record/record.dart';
 
 import '../../core/offline/connectivite.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/whatsapp_redirection.dart';
 import '../../data/api/api_client.dart';
 import '../../state/contenu_controller.dart';
 import '../widgets/contenu_widgets.dart';
+import '../widgets/icone_whatsapp.dart';
 
 class IntercessionScreen extends ConsumerStatefulWidget {
   const IntercessionScreen({super.key});
@@ -142,6 +144,33 @@ class _IntercessionScreenState extends ConsumerState<IntercessionScreen> {
   // ═════════════════════════════════════════════════════════════════
   //  ENVOI
   // ═════════════════════════════════════════════════════════════════
+
+  /// ⭐ V2.29.21 — Ouvre WhatsApp avec le message pré-rempli vers la
+  /// Servante Afrika (indépendant de la transmission au back-office).
+  Future<void> _ouvrirWhatsApp() async {
+    final lien = lienWaMessage(
+      kWaAfrika,
+      messageDemandePriere(
+        auteur: _nom.text.trim(),
+        pays: _pays.text.trim(),
+        ville: _ville.text.trim(),
+        telephone: _telephone.text.trim(),
+        email: _email.text.trim(),
+        sujet: _sujet.text.trim(),
+        description: _description.text.trim(),
+        categorie: _categorie,
+        urgente: _urgente,
+        avecAudio: _cheminAudio != null,
+      ),
+    );
+    if (lien == null) return;
+    final ok = await ouvrirWhatsApp(lien);
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('WhatsApp est introuvable sur cet appareil.')),
+      );
+    }
+  }
 
   Future<void> _envoyer() async {
     if (!_formulaire.currentState!.validate()) return;
@@ -370,6 +399,51 @@ class _IntercessionScreenState extends ConsumerState<IntercessionScreen> {
                               'Envoyer ma demande',
                               style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
                             ),
+                    ),
+                    // ⭐ V2.29.21 — ENVOI DIRECT WHATSAPP vers la Servante
+                    // Afrika (parité web V4.70, demande du pasteur) : le
+                    // formulaire part vers le back-office ET la personne
+                    // peut envoyer son message pré-rempli sur WhatsApp.
+                    // 100 % local : wa.me s'ouvre au clic, aucun appel
+                    // serveur (sommeil Neon/Railway préservé).
+                    // ValueListenableBuilder : le bouton réagit à la saisie
+                    // du nom (les champs ne passent pas par setState).
+                    const SizedBox(height: 12),
+                    ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: _nom,
+                      builder: (context, valeurNom, _) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppColors.encre,
+                              side: const BorderSide(color: kWhatsAppVert, width: 1.6),
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                            ),
+                            onPressed: valeurNom.text.trim().isEmpty
+                                ? null
+                                : _ouvrirWhatsApp,
+                            icon: const IconeWhatsApp(taille: 26),
+                            label: const Text(
+                              'Envoyer aussi sur WhatsApp à la Servante Afrika',
+                              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                            ),
+                          ),
+                          if (valeurNom.text.trim().isNotEmpty)
+                            const Padding(
+                              padding: EdgeInsets.only(top: 8),
+                              child: Text(
+                                'Votre message pré-rempli s\'ouvre dans WhatsApp — '
+                                'la Servante Afrika (Pamela) vous répondra personnellement.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                    color: AppColors.encreEteinte,
+                                    fontSize: 11.5,
+                                    height: 1.4),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
