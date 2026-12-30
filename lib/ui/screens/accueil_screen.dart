@@ -26,6 +26,9 @@ import '../widgets/avatar_widget.dart';
 import '../widgets/contenu_widgets.dart';
 import '../widgets/ornements.dart';
 import '../widgets/visionneuse_photo.dart';
+// ⭐ V2.29.20 — Widget WhatsApp public (bouton flottant coin droit + choix
+// du correspondant : Sœur Afrika / Pasteur KONGO → wa.me) — parité web V4.69.
+import '../widgets/widget_whatsapp.dart';
 import 'menu_tiroir.dart';
 
 class AccueilScreen extends ConsumerWidget {
@@ -42,7 +45,11 @@ class AccueilScreen extends ConsumerWidget {
     return Scaffold(
       backgroundColor: AppColors.fond,
       drawer: const MenuTiroir(),
-      body: CustomScrollView(
+      // ⭐ V2.29.20 — widget WhatsApp PUBLIC en surimpression (coin droit,
+      // parité exacte avec le site web V4.69).
+      body: Stack(
+        children: [
+          CustomScrollView(
         slivers: [
           // ── En-tête : logo + bouton menu ──
           SliverAppBar(
@@ -205,6 +212,10 @@ class AccueilScreen extends ConsumerWidget {
                     ]),
                   ),
           ),
+          ],
+          ),
+          // ⭐ V2.29.20 — bouton flottant WhatsApp au-dessus du contenu.
+          const WidgetWhatsApp(),
         ],
       ),
     );
